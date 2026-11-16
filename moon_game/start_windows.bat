@@ -16,13 +16,26 @@ if not defined PY (
   exit /b 1
 )
 
-echo Installing / checking the two Python packages the game needs...
-%PY% -m pip install --quiet --disable-pip-version-check -r requirements.txt
-if errorlevel 1 (
-  echo Could not install the packages. Check the internet connection and try again.
-  pause
-  exit /b 1
-)
+echo Checking the two Python packages the game needs (anthropic, pyserial)...
+%PY% -c "import anthropic, serial" >nul 2>nul
+if not errorlevel 1 goto packages_ok
+
+echo Installing them (needs the internet, about a minute)...
+%PY% -m pip install --disable-pip-version-check -r requirements.txt
+if not errorlevel 1 goto packages_ok
+echo.
+echo Trying again as a per-user install...
+%PY% -m pip install --user --disable-pip-version-check -r requirements.txt
+if not errorlevel 1 goto packages_ok
+echo.
+echo Could not install the packages. Take a photo of the messages above and send it to Claude.
+echo The Python being used is:
+%PY% -c "import sys; print(sys.executable, sys.version)"
+pause
+exit /b 1
+
+:packages_ok
+echo Packages OK.
 
 echo.
 echo Starting the game. Keep this window open while you play; close it to stop the game.
