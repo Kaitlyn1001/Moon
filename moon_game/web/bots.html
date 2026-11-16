@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bot Console</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/web/style.css">
+<style>
+  .botcols { display:grid; grid-template-columns: repeat(4, minmax(260px, 1fr)); gap:16px; }
+  @media (max-width: 1180px) { .botcols { grid-template-columns: repeat(2, minmax(260px, 1fr)); } }
+  @media (max-width: 640px) { .botcols { grid-template-columns: 1fr; } }
+  .bcol { --c: var(--gold); background: linear-gradient(180deg, var(--panel), #171b3a); border:1px solid var(--line); border-top:3px solid var(--c); border-radius: var(--radius); padding:18px; }
+  .bcol h3 { text-align:center; margin:0; font-size:18px; }
+  .bcol .id { text-align:center; font-size:11px; color:var(--mute); letter-spacing:.12em; text-transform:uppercase; margin-bottom:12px; }
+  .face { width:120px; height:120px; border-radius:50%; margin:0 auto; position:relative; background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.3), var(--c)); box-shadow: 0 0 40px -10px var(--c); }
+  .face .eye { position:absolute; top:42px; width:12px; height:17px; background:#0e1124; border-radius:50%; }
+  .face .eye.l { left:36px; } .face .eye.r { right:36px; }
+  .face .mouth { position:absolute; left:40px; width:40px; top:76px; height:6px; background:#0e1124; border-radius:8px; transition:height .06s; }
+  .toggle { display:flex; justify-content:center; align-items:center; gap:10px; margin:14px 0 4px; font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--mute); }
+  .switch { position:relative; width:42px; height:24px; }
+  .switch input { display:none; }
+  .switch span { position:absolute; inset:0; background:var(--line); border-radius:999px; cursor:pointer; transition:.2s; }
+  .switch span::after { content:""; position:absolute; left:3px; top:3px; width:18px; height:18px; border-radius:50%; background:var(--ink); transition:.2s; }
+  .switch input:checked + span { background: var(--c); }
+  .switch input:checked + span::after { left:21px; }
+  .sec { border-top:1px solid var(--line); margin-top:14px; padding-top:12px; }
+  .sec h4 { margin:0 0 8px; font:700 11px var(--sans); color:var(--mute); text-transform:uppercase; letter-spacing:.12em; }
+  .drop { border:1.5px dashed var(--line); border-radius:12px; padding:12px; text-align:center; color:var(--mute); cursor:pointer; font-size:13px; margin-top:8px; }
+  .drop.over { border-color: var(--gold); background: rgba(242,193,78,.06); }
+  .slider { display:grid; grid-template-columns: 78px 1fr 38px; align-items:center; gap:8px; font-size:12px; color:var(--mute); margin:4px 0; }
+  .slider input { width:100%; padding:0; accent-color: var(--c, var(--gold)); }
+  .btnrow { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .btnrow button { padding:7px 12px; font-size:12px; }
+  .reply { margin-top:8px; font-size:13px; background:var(--night2); border-radius:10px; padding:8px 10px; min-height:20px; }
+  .reply:empty { display:none; }
+  .imu td { font-size:11px; padding:2px 4px; }
+  .cube-wrap { width:90px; height:80px; perspective:300px; display:inline-block; vertical-align:middle; }
+  .cube { width:60px; height:30px; margin:25px 15px; background:linear-gradient(135deg, var(--c), #0e1124); border-radius:5px; box-shadow:0 4px 12px rgba(0,0,0,.4); transition: transform .1s; }
+  .compass { width:70px; height:70px; border:2px solid var(--line); border-radius:50%; position:relative; display:inline-block; vertical-align:middle; margin-left:10px; }
+  .compass::after { content:"N"; position:absolute; top:-2px; left:31px; font-size:9px; color:var(--mute); }
+  .compass .needle { position:absolute; left:33px; top:8px; width:4px; height:27px; background:var(--bad); border-radius:2px; transform-origin:2px 27px; }
+  .ledring { width:60px; height:60px; border-radius:50%; background: repeating-conic-gradient(var(--rc, var(--c)) 0 9deg, transparent 9deg 15deg); -webkit-mask: radial-gradient(circle, transparent 58%, #000 59%); mask: radial-gradient(circle, transparent 58%, #000 59%); }
+  .tag { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700; }
+  .tag.formal { background:rgba(122,217,162,.15); color:var(--ok); } .tag.test { background:rgba(255,122,107,.15); color:var(--bad); }
+  pre.preview { white-space:pre-wrap; max-height:200px; overflow:auto; background:var(--night2); padding:10px; border-radius:10px; font-size:11px; color:var(--mute); }
+  input[type=color] { padding:0; width:36px; height:30px; border-radius:8px; }
+  .lower { display:grid; grid-template-columns: 1fr 1fr; gap:16px; }
+  @media (max-width: 860px) { .lower { grid-template-columns: 1fr; } }
+  .npcgrid { display:grid; grid-template-columns: repeat(3, minmax(220px, 1fr)); gap:14px; }
+  @media (max-width: 860px) { .npcgrid { grid-template-columns: 1fr; } }
+  .npccard { border:1px solid var(--line); border-top:3px solid var(--c); border-radius:14px; padding:14px; background:var(--night2); display:grid; gap:10px; }
+  .npchead { display:flex; align-items:baseline; gap:8px; }
+  .npchead b { font:600 18px var(--serif); }
+  .npcdot { width:12px; height:12px; border-radius:50%; background:var(--c); align-self:center; }
+  .npccard input { width:100%; }
+</style>
+</head>
+<body>
+<script>if (window.self !== window.top) document.body.classList.add("embed");   // shown as a tab inside the game page</script>
+<header class="topbar">
+  <div class="brand"><div class="moon"></div><h1>Bot Console</h1></div>
+  <span class="phase" id="llmStatus"></span>
+  <span class="spacer"></span>
+  <button class="ghost" id="btnShared">Shared rules</button>
+  <button class="ghost" id="btnKeys">⚙ API keys</button>
+  <a class="backlink" href="/">← Game</a>
+</header>
+
+<div class="wrap">
+  <section class="panel">
+    <h2>Residents' voices <span class="sub">Ben · Iris · Nora — the people behind the doors</span></h2>
+    <div class="npcgrid">
+    <div class="npccard" style="--c:#c98a4b">
+      <div class="npchead"><span class="npcdot"></span><b>Ben</b><span class="small">the baker · Bakery door</span></div>
+      <input data-npcvoice="ben" placeholder="Paste an ElevenLabs voice link or voice ID">
+      <div class="btnrow"><button class="primary" data-npcsave="ben">Save</button><button data-npchear="ben">🔈 Listen</button><span class="small" data-npcnow="ben"></span></div>
+    </div>
+    <div class="npccard" style="--c:#c94b7d">
+      <div class="npchead"><span class="npcdot"></span><b>Iris</b><span class="small">the theater manager · Theater door</span></div>
+      <input data-npcvoice="iris" placeholder="Paste an ElevenLabs voice link or voice ID">
+      <div class="btnrow"><button class="primary" data-npcsave="iris">Save</button><button data-npchear="iris">🔈 Listen</button><span class="small" data-npcnow="iris"></span></div>
+    </div>
+    <div class="npccard" style="--c:#6aa84f">
+      <div class="npchead"><span class="npcdot"></span><b>Nora</b><span class="small">the gardener · Garden door</span></div>
+      <input data-npcvoice="nora" placeholder="Paste an ElevenLabs voice link or voice ID">
+      <div class="btnrow"><button class="primary" data-npcsave="nora">Save</button><button data-npchear="nora">🔈 Listen</button><span class="small" data-npcnow="nora"></span></div>
+    </div>
+    </div>
+    <p class="small">Find a voice in the ElevenLabs Voice Library, copy its link (or ID), paste it here and press Save. Press Listen to hear it.</p>
+  </section>
+  <div class="botcols" id="cols"></div>
+  <div class="lower">
+    <section class="panel">
+      <h2>Conversation controls</h2>
+      <div class="slider"><span>Follow-ups</span><input type="range" min="0" max="2" step="1" id="cvFollow"><span id="cvFollowV"></span></div>
+      <p class="small">After the asked partner answers, how many other partners add a short reply (0 = only answer the player).</p>
+      <div class="slider"><span>Length</span><input type="range" min="0" max="1" step="1" id="cvLen"><span id="cvLenV"></span></div>
+      <div class="slider"><span>History</span><input type="range" min="0" max="2" step="1" id="cvHist"><span id="cvHistV"></span></div>
+      <p class="small">How many recent lines of conversation each partner sees as context.</p>
+      <div class="sec"><h4>Narrator voice</h4>
+        <div class="btnrow"><input id="narVoice" size="24" placeholder="ElevenLabs voice_id"><button id="narSave">Save</button><button id="narHear">🔈 Hear</button></div>
+      </div>
+    </section>
+    <section class="panel">
+      <h2>This game's conversation</h2>
+      <div class="log" id="convo" style="height:280px"></div>
+    </section>
+  </div>
+</div>
+
+<div class="modal hidden" id="sharedModal"><div class="box">
+  <h2>Shared rules</h2>
+  <p class="small">Added after each partner's system prompt. The four formal prompts already contain the game's boundaries, so this is only for extra speaking rules. Leave empty to use the default: <span id="sharedDefault"></span></p>
+  <textarea id="sharedText" rows="8" style="width:100%"></textarea>
+  <div class="row"><button class="primary" id="sharedSave">Save</button><button id="sharedClose">Close</button></div>
+</div></div>
+
+<div class="modal hidden" id="keysModal"><div class="box">
+  <h2>API keys</h2>
+  <p class="small">Keys are stored only on this Mac in <code>moon_game/.env</code>. They are never sent back to the page. Leave a field empty to keep the current key.</p>
+  <div class="field"><label>Anthropic <span id="keyAState"></span></label><input id="keyA" type="password" placeholder="sk-ant-…"></div>
+  <div class="field"><label>ElevenLabs <span id="keyEState"></span></label><input id="keyE" type="password"></div>
+  <div class="row"><button class="primary" id="keysSave">Save</button><button id="keysClose">Close</button></div>
+  <p class="small" id="modelInfo"></p>
+</div></div>
+
+<div class="toast hidden" id="toast"></div>
+
+<script src="/web/common.js"></script>
+<script src="/web/bots.js"></script>
+</body>
+</html>

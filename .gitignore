@@ -1,0 +1,14 @@
+# Secrets: API keys stay on each computer
+.env
+**/.env
+
+# Machine-specific / generated
+.DS_Store
+*.zip
+__pycache__/
+*.pyc
+moon_game/build/
+moon_game/data/game_state.json
+moon_game/data/game_state.json.tmp
+moon_game/data/logs/
+moon_game/data/*.log

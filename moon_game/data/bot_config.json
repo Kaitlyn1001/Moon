@@ -1,0 +1,112 @@
+{
+ "shared_rules": "",
+ "conversation": {
+  "followups": 1,
+  "length": "short",
+  "history": 12
+ },
+ "bots": {
+  "bot_1": {
+   "prompt_text": null,
+   "prompt_source": null,
+   "muted": false,
+   "pulse_ring": true,
+   "ring_color": "#3b6fd6",
+   "voice": {
+    "voice_id": "onwK4e9ZLuTAKqWW03F9",
+    "stability": 0.5,
+    "similarity_boost": 0.75,
+    "style": 0.3,
+    "speed": 1.0,
+    "use_speaker_boost": true
+   }
+  },
+  "bot_2": {
+   "prompt_text": null,
+   "prompt_source": null,
+   "muted": false,
+   "pulse_ring": true,
+   "ring_color": "#d6683b",
+   "voice": {
+    "voice_id": "NZiuR1C6kVMSWHG27sIM",
+    "stability": 0.41,
+    "similarity_boost": 0.62,
+    "style": 0.46,
+    "speed": 1.0,
+    "use_speaker_boost": true
+   }
+  },
+  "bot_3": {
+   "prompt_text": null,
+   "prompt_source": null,
+   "muted": false,
+   "pulse_ring": true,
+   "ring_color": "#8a3bd6",
+   "voice": {
+    "voice_id": "nuNMqNdrDex14QQRI9Jq",
+    "stability": 0.5,
+    "similarity_boost": 0.75,
+    "style": 0.3,
+    "speed": 1.0,
+    "use_speaker_boost": true
+   }
+  },
+  "bot_4": {
+   "prompt_text": null,
+   "prompt_source": null,
+   "muted": false,
+   "pulse_ring": true,
+   "ring_color": "#3b9a5a",
+   "voice": {
+    "voice_id": "bFrjFL4nlpeYNwNRhXxq",
+    "stability": 0.5,
+    "similarity_boost": 0.75,
+    "style": 0.3,
+    "speed": 1.2,
+    "use_speaker_boost": true
+   }
+  }
+ },
+ "narrator": {
+  "voice": {
+   "voice_id": "JBFqnCBsd6RMkjVDRZzb",
+   "stability": 0.6,
+   "similarity_boost": 0.75,
+   "style": 0.1,
+   "speed": 1.0,
+   "use_speaker_boost": true
+  }
+ },
+ "npcs": {
+  "ben": {
+   "voice": {
+    "voice_id": "uhfmGpskiOe0s3pNnkP6",
+    "stability": 0.45,
+    "similarity_boost": 0.75,
+    "style": 0.35,
+    "speed": 1.0,
+    "use_speaker_boost": true
+   }
+  },
+  "iris": {
+   "voice": {
+    "voice_id": "OYTbf65OHHFELVut7v2H",
+    "stability": 0.45,
+    "similarity_boost": 0.75,
+    "style": 0.35,
+    "speed": 1.0,
+    "use_speaker_boost": true
+   }
+  },
+  "nora": {
+   "voice": {
+    "voice_id": "t1myskmYQbiTpxXcDfBx",
+    "stability": 0.45,
+    "similarity_boost": 0.75,
+    "style": 0.35,
+    "speed": 1.0,
+    "use_speaker_boost": true
+   }
+  }
+ }
+}
