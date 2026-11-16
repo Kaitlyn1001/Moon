@@ -4,17 +4,25 @@ chcp 65001 >nul
 cd /d "%~dp0"
 set PYTHONUTF8=1
 
+rem Find a Python that really runs. Windows ships a "python" shortcut that only opens the
+rem Microsoft Store and does nothing here, so each candidate must actually print something.
 set PY=
-where py >nul 2>nul && set PY=py -3
-if not defined PY (where python >nul 2>nul && set PY=python)
-if not defined PY (
-  echo.
-  echo Python is not installed. Install Python 3.11 from https://www.python.org/downloads/
-  echo and tick "Add python.exe to PATH" during installation. Then double-click this file again.
-  echo.
-  pause
-  exit /b 1
-)
+py -3 -c "print(1)" >nul 2>nul && set PY=py -3
+if not defined PY python -c "print(1)" >nul 2>nul && set PY=python
+if not defined PY goto no_python
+goto have_python
+
+:no_python
+echo.
+echo Python is not installed on this computer (the "python" Windows finds is only a Microsoft Store shortcut).
+echo 1. Download Python 3.12 from https://www.python.org/downloads/windows/
+echo 2. Run the installer and TICK "Add python.exe to PATH" on the first screen, then "Install Now".
+echo 3. Close this window and double-click this file again.
+echo.
+pause
+exit /b 1
+
+:have_python
 
 echo Checking the two Python packages the game needs (anthropic, pyserial)...
 %PY% -c "import anthropic, serial" >nul 2>nul
