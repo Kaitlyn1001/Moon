@@ -14,7 +14,7 @@
   <nav class="tabs"><a href="#game" data-tab="game" class="on">Game</a><a href="#bots" data-tab="bots">Bot console</a></nav>
   <span class="phase game-only" id="phase">—</span>
   <span class="spacer"></span>
-  <div class="movesbox game-only"><span class="label">Trips left</span><div class="pips" id="pips"></div><span class="count" id="moves">8</span></div>
+  <div class="movesbox game-only"><span class="label">Places searched</span><div class="pips" id="pips"></div><span class="count" id="moves">0</span></div>
   <button class="ghost game-only" id="btnPause">Pause</button>
   <button class="ghost game-only" id="btnNew">New game</button>
 </header>
@@ -25,15 +25,18 @@
 <div id="gameView">
 <div class="banner hidden" id="restored"></div>
 <div class="banner hidden" id="setup">
-  <span><b>Ready?</b> Put all four partners back on their parking spots at the Town Square, then press Start.</span>
+  <span><b>Ready?</b> Put all three partners on their spots at the Town Square, then press Start.</span>
   <span class="spacer"></span><button class="primary" id="btnStart">Start the investigation</button>
 </div>
 <div class="banner hidden" id="reportingHint"><span><b>Listen…</b> a partner is reporting what they found. Wait until they finish before you move anyone else.</span></div>
-<div class="banner hidden" id="firstMoveHint"><span>The Town Square is your base. Pick <b>one</b> partner up and set them down at the place you want to search (one of the team's eight trips). When you're done there, set them back on the <b>Town Square</b> and the team will talk it over.</span></div>
+<div class="banner hidden" id="firstMoveHint"><span>The Town Square is your base. Pick a partner up and set them down at a place to search it. From there they can walk on along the roads. Up to <b>two</b> partners can be out at once; you're with one at a time, and <b>shaking</b> the other one takes you back to it (shake a partner at the square to wake the team there). Tired partners rest where they are. Set anyone back on the <b>Town Square</b> to talk it over with the team.</span></div>
 <div class="banner hidden" id="updatedBanner"><span><b>The case has been updated.</b> Your previous game was cleared so old and new clues don't mix. Your bots and map cards are still set up. Put the partners on the Town Square and press Start for a new game.</span></div>
-<div class="banner hidden" id="huddleBanner"><span><b>Your turn.</b> The team wants to hear what you think: press 🎙 and say it, or type below. They'll answer you, then the Detective sums up.</span><span class="spacer"></span><button id="huddleSkip">Skip</button></div>
+<div class="banner hidden" id="huddleBanner"><span><b>Your turn.</b> The team is waiting for you: hold Space (or 🎙) and say it, or type below.</span><span class="spacer"></span><button id="huddleSkip">Skip</button></div>
+<div class="banner hidden" id="pausedTalkBanner"><span><b>Discussion paused.</b> Your turn: ask something (hold Space or type), or let them carry on.</span><span class="spacer"></span><button id="btnContinue">Continue discussion</button></div>
 <div class="banner hidden" id="thinkingBanner"><span id="thinkingText">Thinking…</span></div>
-<div class="banner hidden" id="visitBanner"><span id="visitText"></span><span class="spacer"></span><button id="visitLeave">Leave the door</button></div>
+<div class="banner hidden" id="visitBanner"><span id="visitText"></span><span class="spacer"></span>
+  <span id="visitChoice" class="hidden"><button data-vchoice="player">I'll ask both</button><button data-vchoice="each">One each</button><button data-vchoice="partner">You ask both</button></span>
+  <button id="visitLeave">Leave the door</button></div>
 <div class="banner hidden" id="nameBanner"><span><b>Introduce yourself.</b> Tell the team your name: press 🎙 and say it, or type it here.</span>
   <input type="text" id="nameInput" placeholder="Your name" size="16">
   <button class="primary" id="nameOk">OK</button><button id="nameSkip">Skip</button></div>
@@ -47,7 +50,7 @@
   </section>
 
   <section class="tripbar game-only" id="tripBar">
-    <div class="tripcount"><span class="big" id="tripLeft">8</span><span class="of">of <span id="tripTotal">8</span><br>trips left</span></div>
+    <div class="tripcount"><span class="big" id="tripLeft">0</span><span class="of">of <span id="tripTotal">5</span><br>places searched</span></div>
     <div class="pips big" id="tripPips"></div>
     <div class="tripnow" id="tripNow">Everyone is at the Town Square.</div>
   </section>
@@ -60,13 +63,13 @@
       <div class="log" id="log"></div>
       <div class="interim" id="interim"></div>
       <div class="askrow">
-        <button class="mic" id="btnRec" title="Ask a question (press again to stop)">🎙</button>
+        <button class="mic" id="btnRec" title="Ask a question: hold Space while you talk, or click here (click again to stop)">🎙</button>
         <select id="askTarget"></select>
         <input type="text" id="txt" placeholder="Type a question if voice isn't working…">
         <button id="btnSend">Send</button>
       </div>
       <div class="actions">
-        <button id="btnStop">Stop audio</button>
+        <button id="btnStop" title="The same as shaking the partner who is talking">Stop &amp; pause</button>
         <button id="btnReplay">Replay clue</button>
         <span class="spacer"></span>
         <button class="primary" id="btnSubmit">Submit conclusion</button>
@@ -75,7 +78,7 @@
 
     <section class="panel">
       <h2>Case file <span class="sub" id="caseCount"></span></h2>
-      <div class="mapnote">🗺 <b>Town map note:</b> it takes at least ten minutes to walk from the Theater to the Bridge.</div>
+      <div class="mapnote">🗺 <b>Town map note:</b> the road from the Town Square to the Warehouse crosses a bridge; it takes at least ten minutes to walk from the Theater to the bridge.</div>
       <div class="casefile" id="evidence"></div>
     </section>
   </div>
@@ -94,6 +97,7 @@
         <button class="primary" id="simTap">Tap card</button>
         <button id="simHold">Place &amp; hold</button>
         <button id="simLift">Lift</button>
+        <button id="simShake" title="The same as shaking this bot: wakes it (a partner out: go back to it; at the square: wake everyone there)">Shake</button>
       </div>
       <div class="row">
         <button id="simUnknownCard">Unknown card</button>

@@ -23,7 +23,7 @@ Nov 9–15 2026) so work can continue on any machine.
   `claude-opus-5-5`, effort low, server-side fallback beta); ElevenLabs TTS/STT; serial bridge to the bots.
 - `game/engine.py` — `GameEngine`, the **only** thing that changes game state. Every card read (real or
   simulated) goes through `scan()`: device → card → phase → de-dupe → busy → door knock / return / trip.
-- `game/content.py` — all fixed case data (places, clues E0–E7, residents' knowledge and fixed lines,
+- `game/content.py` — all fixed case data (places, roads, clues E0/E1/E3–E6, residents' knowledge and fixed lines,
   narration, truth, timeline). Nothing here is AI-generated at runtime.
 - `game/dialogue.py` — builds the partners' trusted context and per-mode instructions; resident turns
   (`npc_turn`, structured output: topics + reply); keyword fallbacks when no model is available.
@@ -32,13 +32,27 @@ Nov 9–15 2026) so work can continue on any machine.
 - `web/` — one page with two tabs (Game, Bot console). `common.js` Speech queue (one voice at a time) and
   Recorder; `game.js` game page; `bots.html/js` bot console.
 - Hardware: 4 ESP32 bots, each LSM9DS1 IMU, 24-LED NeoPixel ring, PN532 NFC reader. Firmware in `firmware/`.
+- 5th board `npc-lights` (2026-11-24, `firmware/npc_lights/`): 3 plain LEDs, Ben GPIO27 blue, Iris GPIO32 red,
+  Nora GPIO33 yellow; flicker with the resident's voice (page `_ringLevel` → `/api/hw/level` → `NPCL <WHO> <0-100>`),
+  off when they stop. Its old firmware called itself `esp32-2` (clashed with the Reporter) — never reuse esp32-N.
+  arduino-cli + ESP32 core 4.0.0 are installed on the Windows PC in `%LOCALAPPDATA%\WhoStoleTheMoon\` (github.com DNS
+  is flaky there; retry installs). Compile from an ASCII-only copy of the sketch.
 
-## The case (content version 2.1)
-- 8 places + 3 resident doors. Clues: E0 Frayed Rope (square, known at start), E1 Missing Blue Cart (bakery;
-  asking Ben adds his account, stage 2), E2 Tracks on the Bridge, E3 Lantern in the Warehouse, E4 Unsigned
-  Note (garden), E5 Theater Photo (20:20, Ben + Iris at the theater), E6 Bell Tower Log (20:20 someone
-  pushed the lantern over the bridge — crossing time, not take-down time), E7 Crate at the Dock (red herring:
-  theater props crate; boats stopped in the wind, no boat left, no sign of the lantern).
+## The case (content version 3.0 — New map.pdf, 2026-11-18)
+- 6 places + 3 resident doors = 9 cards. Map (`New map.pdf`; the PDF's "Ball tower" = Bell Tower): Square in the
+  middle, Bakery top left, Bell Tower top right, Warehouse right, Garden bottom right, Theater bottom left. Roads
+  (`content.MAP_EDGES`, two-way, nothing else): Square–Bakery/Bell Tower/Warehouse/Garden/Theater, Bakery–Bell Tower,
+  Bell Tower–Warehouse, Warehouse–Garden, Garden–Theater. Legal moves = a road AND out from / back to the square
+  (`content.ADJACENCY`); place-to-place roads are on the map but not used as direct moves (kept the decided flow).
+- The Bridge and the Small Dock were removed as places (with E2 and E7). Their old card UIDs live under
+  `retired_cards` in `data/game_config.json` and only say "isn't a place we can search" (no trip, no clue).
+  The bridge stays in the story (E6). Clue IDs were NOT renumbered; the screen shows titles only.
+- The Town Square has 4 standing spots, each its own card registered as "square" (`content.MULTI_CARD`). Any
+  bot on any spot; a bot already at the square stepping onto another square card → silent `square_spot`.
+- Clues: E0 Frayed Rope (square, known at start), E1 Missing Blue Cart (bakery; asking Ben adds his account,
+  stage 2), E3 Lantern in the Warehouse, E4 Unsigned Note (garden), E5 Theater Photo (20:20, Ben + Iris at the
+  theater), E6 Bell Tower Log (20:20 someone pushed the lantern over the bridge — crossing time, not take-down
+  time; ends with "The bridge is not a place we can search; it is at least ten minutes' walk from the Theater.").
 - Answer: **Nora**. Key deduction E5 + E6 + public map note "at least ten minutes' walk from the Theater to
   the Bridge" → only Nora is left. Choosing Ben or Iris loses.
 - Residents: Ben (bakery), Iris (theater), Nora (garden). Two questions per visit. Nora is away until the
@@ -49,24 +63,123 @@ Nov 9–15 2026) so work can continue on any machine.
   to the theater · 20:15 Nora takes the lantern down · 20:20 crosses the bridge / photo · 20:30 warehouse.
   Partners may only state times found in unlocked clues, residents' words or the public setting.
 
-## How a game flows (decided with the author)
-- Town Square is the base. **One partner at a time** goes out with the player (8 trips; returning and
-  knocking are free). Other map roads are story geography only.
-- At a place: the partner reads the clue, gives one short thought, then **asks the player what they think**
-  (no "go here next" advice on the spot).
+## How a game flows (decided with the author; version 4.0, 2026-11-24)
+- Town Square is the base. **No trip budget.** Up to **two partners out at once**; they **walk on along the roads**
+  without returning. The player is with one at a time (`state.active`, `engine.away_bot()`); **pat** the other one
+  (accelerometer `hardware.TapDetector`, confirmed only if the bot is still on its card 0.8 s later) or press "Go back
+  to them" on screen → `engine.focus` → its `resume` line. Moving the non-active partner → `pat_first`.
+- **Tired** after a random 2–3 stops (`TIRED_STEPS`; tests use `FixedLegs`): says so, rests in place (can't walk on,
+  can return to the square), suggests the next step; rested when the player comes back to it or at the square.
+- **Phone calls**: new clue while the other partner is out → ring (`web/sfx/phone_ring.wav`, generated stand-in; the
+  author will supply a real one — then drop `Speech.SFX_FILE.phone_ring`) + `call_share` / `call_reply`, which settle
+  whom the player goes with next. "Call the Reporter" → `engine.phone_call` (`call_open`). A call doesn't switch focus.
+- Nora home after 3 places searched; 4th place → `time_warning`; 5th → `time_up`; when all are back at the square after
+  that → final discussion (no more moves). Submit any time. The bridge is drawn on the map (Square–Warehouse road), no card.
+- Huddle when a partner returns: only partners at the square take part; leader = Detective if there, else another.
+- At a place: the partner reads the clue, gives one short thought, then **asks the player what they think**.
+  Order after that: Nora's return news → time warning / time up → tired → phone call → (first two moves) roads on.
 - At a door: knock sound → resident greets first → partner replies → partner says (fixed line)
   "<player> has two quick questions for you, <resident>."
-- Back at the square, a two-part **huddle**: the returning partner recaps; the Detective asks the player;
-  the team **waits for the player** (Your-turn banner, Skip button); then the other partners react to the
-  player's view and propose who goes next and where; the **Detective sums up last** with one recommendation.
-  The Detective's summary is saved and shown under that trip's clue in the case file. Kickoff before the
-  first trip works the same way.
+- Back at the square, a two-part **huddle** (lengthened 2026-11-16): part 1 — the returning partner recaps
+  (incl. what a resident said), another partner questions them, they answer, the Detective asks the player;
+  the team **waits for the player** (Your-turn banner, Skip button); part 2 — one partner reacts and proposes,
+  a second **pushes back on them by name** (light friction allowed), the first answers, a third voice takes a
+  side when there is one (kickoff, or the Detective returned), the **Detective sums up last** naming the
+  disagreement, with one recommendation. Speakers rotate per trip (`engine._huddle_cast`). The Detective's
+  summary is saved under that trip's clue in the case file.
 - Partners get the **whole game's dialogue**, all resident statements, huddle notes and player hunches, so
   nothing is forgotten. "What do we know right now?" (recap, sum up…) → one organised recap.
-- While a trip is out, questions go to the partner who is out; partners at the square don't chime in.
-- Big "N of 8 trips left" bar; with ≤3 trips left the Detective reminds the player. After Nora confesses the
-  narrator says once that the player can submit any time.
+- A question outside a huddle: one partner answers, one other adds a one-line `chime` (no repeating).
+- While a trip is out, **only the partner who is out talks** (even if the player names another partner).
+- At a door, "you ask her" / "do you have anything to ask Ben, reporter?" / "I don't know what to ask" →
+  the partner asks one question itself (counts as one of the two). Claude also tags `directed_at`.
+- Personalities: the role prompt in `角色prompt/` comes first in every request, then `content.VOICES`, an English
+  character sheet drawn from that prompt (voice, method, blind spot, how they treat each partner), and
+  `content.STYLE_RULES` (pet phrases only now and then; never restate a clue such as the frayed rope as a
+  reminder). 2026-11-17: catchphrases in every line ("Two things.", "Hmph.") had made all four sound alike.
+- Emotions (author's brief 2026-11-18): each role prompt has a 情绪与口语表达 section (interjections, excited /
+  unimpressed / angry registers); the same in English in `content.EMOTIONS`. Not in every line; 1–3 sentences;
+  emotion only through spoken words — `dialogue.clean_line` strips [..], (..), *..* stage directions because
+  `eleven_turbo_v2_5` would read them aloud.
+- **Shake to interrupt**: shaking the partner who is talking (gyro back-and-forth, `hardware.ShakeDetector`,
+  from the IMU lines the boards already send; no firmware change) → its voice stops, nothing queued plays,
+  lines prepared ahead are taken back out of the record (`engine.drop_unspoken`), its ring dims 1.5 s, the
+  page shows "Discussion paused" (mic not opened). "Continue discussion" lets the partners who hadn't spoken
+  carry on with fresh lines; a question or the next trip just starts a new response. Shaking a silent bot does
+  nothing. Thresholds in Bot console → Shake to interrupt (saved in `bot_config.json` → `shake`), with live
+  per-bot motion bars for calibration. Developer panel → Shake simulates it; the Stop & pause button does
+  the same. Simulated tests pass; NOT yet tested on the real bots (they were unplugged), and esp32-4
+  (Caretaker) has no working IMU, so it can't be shaken until that sensor is fixed.
+- After Nora's "gone out of town" note the partner says a fixed line in their own voice: back to the square.
+- Hold **Space** to talk (released = done), or click the mic. Not while typing in a text box.
+- The page prepares up to 3 lines ahead (in order) and fetches each line's ElevenLabs voice as soon as its
+  text arrives (`Speech.run`, `LOOKAHEAD`); Claude calls give up after 4 s to connect / 15 s to reply, one retry.
+  Each call's latency is logged (`llm_usage.ms`). A 47 s stall on 2026-11-17 was the PC's network, not the game.
+- **Nora's confession ends the game**: bring the partner back to the square → recap, reactions, the leader
+  closes the case → reveal (solved, `by_confession`). No "where next?".
+- Big "N of 5 places searched" bar with who the player is with, who else is out (resting?).
+- Sounds from the author in `web/sfx/`: knock (once) → door opening (once, only if the resident is home) →
+  resident speaks. Background loops while the partner is out: garden at the Garden (the river loop went with the
+  Bridge and Small Dock in 3.0; `game.js` `updateAmbience`). The author sets each loop's level and its level while someone speaks
+  in Bot console → Background sounds (0–300%, Web Audio gain; saved in `bot_config.json` → `ambience`, pushed
+  to the game page live). Don't hard-code these levels.
 - Final answer: pick Nora / Ben / Iris (+ optional reason), read back, confirm, then reveal.
+
+## Playtest changes (2026-11-24, second round — author's 11 points)
+- **Huddles are short and the player speaks twice**: (return) the returner says the one key thing + the leader asks
+  the player → *wait* → two partners each propose a different plan (the second pushes back lightly) + the leader asks
+  which → *wait* → the leader confirms in a sentence ("<partner> goes with you to <place>"). ≤6 partner lines.
+- **After a clue the partner's question to the player is the last line** (no road reminder after it). If the partner
+  is tired or the festival warning comes, the clue thought is brief (`discovery_brief`) and that last line asks.
+  When the player says what to do next ("let's knock on Ben's door"), the partner just agrees in one sentence.
+- **Moving is "we"**: "Let's knock…", "We can walk on to…" — never "set me down" (`content.STYLE_RULES`).
+- **At a door** the partner asks the player: "you ask both, one each, or shall I ask both?" (voice: `dialogue.visit_choice`,
+  or the three buttons on the door banner). One each = the player first, then the partner asks on its own
+  (`/api/visit/partner_ask`, triggered by the page). Asking straight away counts as "I'll ask both".
+- **Door close sound** after the visit (`web/sfx/door_close.wav`, a generated stand-in until the author's file arrives;
+  then drop `Speech.SFX_FILE.door_close`).
+- **Rings are dark** except while that partner speaks or right after it was shaken (no idle breathing, no spin on
+  arrival, no red flash on a refused move).
+- **The Bell Tower log no longer mentions the Theater** (it leaked the Theater clue); "ten minutes from the Theater to
+  the bridge" is only in the public map note.
+- **Nora's return is not announced**; partners only know what they saw at her door.
+- **Shake = wake** (replaces shake-to-interrupt and the pat): shake the partner out that you're not with → go back to it;
+  shake any partner at the square → everyone there wakes up, one asks where the others are and what was found
+  (`engine.wake_square`, `square_greet`), the player tells them, then the short huddle. Shaken rings flash.
+  The screen's Stop & pause button still pauses a discussion.
+- **No phone calls** (neither automatic nor "call X"): the player passes news on in person.
+- **Only one game server can run** (Windows let two bind port 8020: the first held the bots' USB ports, the page
+  talked to the second, cards did nothing). A second start now says the game is already running and exits.
+
+## Three partners (2026-11-24, content 4.1)
+- The Caretaker (bot_4, esp32-4) was **removed** at the author's request: Detective, Reporter, Magician only. Removed from
+  `content.BOTS/VOICES/EMOTIONS`, the bindings, the Bot console and the other partners' role prompts (their "对老看守"
+  lines). `角色prompt/04_Caretaker_System_Prompt.md` is kept on disk but no longer loaded. An esp32-4 board would now
+  read as an unknown partner. Saves from 4.0 are discarded on load (content 4.1).
+  **Archive to add him back:** `Moon/archive_caretaker/` (role prompt, character sheet, emotions, voice settings, every removed line, and step-by-step restore notes).
+- With three partners a huddle often has only one other partner at the square: the returner (or the leader) then
+  makes the second proposal; after Nora's confession one partner reacts.
+
+## Claude's new-player playtest fixes (2026-11-24, third round — approved by the author)
+- **Partners only know what they saw, heard or were told.** `state.knows[bot]` (clue ids) grows when a partner finds
+  a clue, when the player mentions one to the partners listening (`content.CLUE_MENTIONS`, checked in
+  `engine.add_line` for player lines), and when partners meet at the square (`engine.pool_knowledge` on return and
+  at the finale). Each transcript line records who could hear it (`heard`: the partner with the player, or everyone
+  at the square); `dialogue.build_context` gives a partner only its known clues and the lines it heard. Nora's
+  confession is known only by those who heard it or were told (`nora.confession_known_by`). After the reveal,
+  everyone knows everything.
+- **Partners never solve it for the player** (`content.STYLE_RULES`): no "only Nora is left"; they point at what to
+  compare and agree once the player says it.
+- **Nora confesses only when confronted**: E5 + E6 found AND (an accusation, or last-night / did-you-move with evidence
+  named — `content.EVIDENCE_PRESS_RE` on the question). A plain "where were you?" gets her story plus the partner's
+  hint `press_hint_both`.
+- **Time by walks, not places** (`TIME_WARNING_MOVES = 6`, `TIME_UP_MOVES = 9`, no counter on screen). After time is up
+  nobody walks to a place (doors and returning still work); the time-up line says to do one last thing here (a door).
+- **Rules explained when needed**: the opening explains only moving; `tip_two_out` the first time two partners are out,
+  `tip_tired` / `tip_tired_two` the first time a partner tires (what to do; with two out: shake the other one).
+- The three role prompts' shared rules were out of date (four partners, 8 moves, shared evidence, team radio) — fixed.
+- Shorter door greeting; the partner's second question must differ from the first; "idk" at the door choice = the
+  partner asks both; narrator no longer re-asks "who goes first" after the kickoff decision.
 
 ## Running
 - Mac (author's): a LaunchAgent keeps http://localhost:8020 running; restart with `moon_game/start.sh`.
@@ -77,8 +190,12 @@ Nov 9–15 2026) so work can continue on any machine.
   `data/` are not committed.
 
 ## Testing
-- `cd moon_game && python3 -m unittest discover -s tests` (59 tests: rules, acceptance tests A01–A11,
-  flicker, serial bridge).
+- `cd moon_game && python3 -m unittest discover -s tests` (93 tests: rules, roads / two out / pats / tiredness / calls / time pressure, retired cards / doors, acceptance tests A01–A11,
+  flicker, serial bridge; the 2 serial/flicker tests need a Unix pty and are skipped on Windows).
+- On Windows, scripts should call `http://127.0.0.1:8020` (Python's `localhost` tries IPv6 first: ~2 s per request).
+- Never test in a browser on the author's live server while they might be playing: opening the game page takes
+  over audio control from their window. Run a throwaway copy on another port with its own `data/` and the serial
+  bridge disabled (`game.hardware.serial = None` before importing `server`, `PORT=8021`).
 - Live check without hardware: POST `/api/sim/scan {"bot_id": "bot_2", "location": "theater"}`, play each
   script item through `/api/line`, then `/api/report_done {"move": n}`; `/api/ask`, `/api/huddle/skip`.
   The Developer panel on the game page has the same simulator.
@@ -87,7 +204,7 @@ Nov 9–15 2026) so work can continue on any machine.
 - The whole `Moon` folder is a git repo pushed to a **private** GitHub repo. Before working: `git pull`.
   After a piece of work: commit and `git push`, so the other computer can pull it.
 - Not in git (each computer keeps its own): `moon_game/.env` (API keys), game saves and logs in
-  `moon_game/data/`, the Windows zip. On a new computer, copy `.env.example` to `.env` and fill in the keys.
+  `moon_game/data/`, the Windows zip, the offline speech model in `moon_game/models/` (`python setup_voice.py`). On a new computer, copy `.env.example` to `.env` and fill in the keys.
 - `moon_game/data/game_config.json` (card UIDs, bot bindings) IS shared; if the two computers register cards
   differently, commit only the one you want.
 
@@ -95,10 +212,25 @@ Nov 9–15 2026) so work can continue on any machine.
 `WhoStoleTheMoon_windows.zip` (not committed) = server.py, start_windows.bat, requirements, README, .env.example,
 firmware, data/game_config.json + bot_config.json, web/, game/, tests/, 角色prompt/. Never include `.env`.
 
+## API cost (2026-11-16)
+- A full game is ~100 Claude calls. Before caching was laid out properly it cost ~$3–4 per game on Opus 5.5
+  (the author's $5 credit ran out in one afternoon of testing). `dialogue.build_request` now puts the stable
+  parts first (rules → role prompt → dialogue in 10-line chunks, 1 h cache) and only ~1.8k tokens per line are
+  uncached; estimate ~$1.5–2 per game. Every call's tokens and cost are logged as `llm_usage` in
+  `data/logs/<game>.jsonl` — check those after a real game. The author chose this over switching models;
+  Sonnet 5.5 / Haiku 5.5 remain options only if the author asks.
+
 ## Open items
-- Real-bot playtest on Windows of the latest flow (huddle with player turn, door invitation line).
+- Real-bot playtest on Windows of the 4.0 flow; **calibrate Pat to switch** on the real bots (IMU lines come ~10 a
+  second, so a very short pat may be missed — if so, the firmware would need its own tap detection).
+- Backup of the 3.0 code before the 4.0 rewrite: `Moon/_backup_before_two_bots_2026-11-24/` (git isn't installed).
 - A question to Iris once hung on Windows (Mac answered in 5–8 s). Now: "thinking…" indicator, 20 s Claude
   timeout with fallback lines, error toast. If it recurs, read the newest `moon_game/data/logs/*.jsonl` for
   `llm_error`.
-- ElevenLabs key lacks Speech-to-Text permission (voice input uses Chrome's speech recognition instead).
+- Voice input: the browser's online recognition (Edge is the default browser on the Windows PC) returned nothing,
+  and the ElevenLabs key has no Speech-to-Text permission. Fixed with offline Vosk (`setup_voice.py`, run once per
+  computer; model in `moon_game/models/`, not in git). The small model sometimes mishears names ("Ben" → "then");
+  the larger `vosk-model-en-us-0.22-lgraph` (~128 MB) is the next step if that matters.
+- Windows PC: `git` is not installed (sync needs Git for Windows or GitHub Desktop). esp32-4's IMU is not detected
+  (the game doesn't use the IMU). All four boards accept RING TALK / LEVEL.
 - The opening is ~3 minutes of speech before the first move; shorten if playtesters find it long.

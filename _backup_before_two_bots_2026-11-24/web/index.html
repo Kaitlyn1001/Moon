@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Who Stole the Moon?</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/web/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><div class="moon"></div><h1>Who Stole the Moon?</h1></div>
+  <nav class="tabs"><a href="#game" data-tab="game" class="on">Game</a><a href="#bots" data-tab="bots">Bot console</a></nav>
+  <span class="phase game-only" id="phase">—</span>
+  <span class="spacer"></span>
+  <div class="movesbox game-only"><span class="label">Trips left</span><div class="pips" id="pips"></div><span class="count" id="moves">8</span></div>
+  <button class="ghost game-only" id="btnPause">Pause</button>
+  <button class="ghost game-only" id="btnNew">New game</button>
+</header>
+
+<!-- Bot console: same page, own tab (loaded the first time the tab is opened) -->
+<iframe id="botsFrame" class="botsframe hidden" title="Bot console"></iframe>
+
+<div id="gameView">
+<div class="banner hidden" id="restored"></div>
+<div class="banner hidden" id="setup">
+  <span><b>Ready?</b> Put all four partners back on their parking spots at the Town Square, then press Start.</span>
+  <span class="spacer"></span><button class="primary" id="btnStart">Start the investigation</button>
+</div>
+<div class="banner hidden" id="reportingHint"><span><b>Listen…</b> a partner is reporting what they found. Wait until they finish before you move anyone else.</span></div>
+<div class="banner hidden" id="firstMoveHint"><span>The Town Square is your base. Pick <b>one</b> partner up and set them down at the place you want to search (one of the team's eight trips). When you're done there, set them back on the <b>Town Square</b> and the team will talk it over.</span></div>
+<div class="banner hidden" id="updatedBanner"><span><b>The case has been updated.</b> Your previous game was cleared so old and new clues don't mix. Your bots and map cards are still set up. Put the partners on the Town Square and press Start for a new game.</span></div>
+<div class="banner hidden" id="huddleBanner"><span><b>Your turn.</b> The team wants to hear what you think: press 🎙 and say it, or type below. They'll answer you, then the Detective sums up.</span><span class="spacer"></span><button id="huddleSkip">Skip</button></div>
+<div class="banner hidden" id="pausedTalkBanner"><span><b>Discussion paused.</b> Your turn: ask something (hold Space or type), or let them carry on.</span><span class="spacer"></span><button id="btnContinue">Continue discussion</button></div>
+<div class="banner hidden" id="thinkingBanner"><span id="thinkingText">Thinking…</span></div>
+<div class="banner hidden" id="visitBanner"><span id="visitText"></span><span class="spacer"></span><button id="visitLeave">Leave the door</button></div>
+<div class="banner hidden" id="nameBanner"><span><b>Introduce yourself.</b> Tell the team your name: press 🎙 and say it, or type it here.</span>
+  <input type="text" id="nameInput" placeholder="Your name" size="16">
+  <button class="primary" id="nameOk">OK</button><button id="nameSkip">Skip</button></div>
+<div class="banner hidden" id="passiveBanner"><span><b>Display only.</b> The game is being played in another window, so this one stays silent and won't report clues.</span><span class="spacer"></span><button class="primary" id="btnClaim">Use this window</button></div>
+<div class="banner hidden" id="pausedBanner"><span><b>Paused.</b> Moving a partner does nothing until you resume.</span></div>
+
+<div class="wrap">
+  <section class="panel stage" id="stage">
+    <div class="ringav" id="stageAv"><div class="core" id="stageInit">☾</div></div>
+    <div><div class="who" id="stageWho">Narrator</div><div class="line empty" id="stageLine">The town square is quiet. The moon lantern is gone.</div></div>
+  </section>
+
+  <section class="tripbar game-only" id="tripBar">
+    <div class="tripcount"><span class="big" id="tripLeft">8</span><span class="of">of <span id="tripTotal">8</span><br>trips left</span></div>
+    <div class="pips big" id="tripPips"></div>
+    <div class="tripnow" id="tripNow">Everyone is at the Town Square.</div>
+  </section>
+
+  <section class="partners" id="partners"></section>
+
+  <div class="cols">
+    <section class="panel">
+      <h2>Conversation <span class="sub">team radio</span></h2>
+      <div class="log" id="log"></div>
+      <div class="interim" id="interim"></div>
+      <div class="askrow">
+        <button class="mic" id="btnRec" title="Ask a question: hold Space while you talk, or click here (click again to stop)">🎙</button>
+        <select id="askTarget"></select>
+        <input type="text" id="txt" placeholder="Type a question if voice isn't working…">
+        <button id="btnSend">Send</button>
+      </div>
+      <div class="actions">
+        <button id="btnStop" title="The same as shaking the partner who is talking">Stop &amp; pause</button>
+        <button id="btnReplay">Replay clue</button>
+        <span class="spacer"></span>
+        <button class="primary" id="btnSubmit">Submit conclusion</button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Case file <span class="sub" id="caseCount"></span></h2>
+      <div class="mapnote">🗺 <b>Town map note:</b> it takes at least ten minutes to walk from the Theater to the Bridge.</div>
+      <div class="casefile" id="evidence"></div>
+    </section>
+  </div>
+
+  <section class="panel hidden" id="resultCard"></section>
+</div>
+
+<details class="devpanel" id="dev">
+  <summary>Developer &amp; setup — simulator, NFC cards, devices, event log</summary>
+  <div class="devgrid">
+    <div class="panel">
+      <h2>Simulated scan</h2>
+      <p class="small">Runs through exactly the same rule checks as a real NFC reader.</p>
+      <div class="row"><select id="simBot"></select><select id="simLoc"></select></div>
+      <div class="row">
+        <button class="primary" id="simTap">Tap card</button>
+        <button id="simHold">Place &amp; hold</button>
+        <button id="simLift">Lift</button>
+        <button id="simShake" title="The same as shaking this bot: pauses the discussion if it is the one talking">Shake</button>
+      </div>
+      <div class="row">
+        <button id="simUnknownCard">Unknown card</button>
+        <button id="simUnknownDev">Unknown device</button>
+        <button id="simBoth">Two at once</button>
+      </div>
+      <div class="mono" id="simOut"></div>
+    </div>
+    <div class="panel">
+      <h2>NFC location cards</h2>
+      <p class="small">Press “Scan”, then place that place's card on any connected reader. Or type the UID.</p>
+      <table id="regTable"></table>
+      <div id="regWaiting" class="bad" style="margin-top:8px"></div>
+    </div>
+    <div class="panel">
+      <h2>Devices</h2>
+      <table id="devTable"></table>
+      <div class="row"><input id="bindDev" placeholder="device id, e.g. esp32-3" size="16"><select id="bindBot"></select><button id="bindBtn">Bind</button></div>
+    </div>
+    <div class="panel">
+      <h2>Event log</h2>
+      <div class="log mono" id="evlog" style="height:240px;display:block"></div>
+    </div>
+  </div>
+</details>
+</div><!-- /gameView -->
+
+<div class="modal hidden" id="confirmModal"><div class="box">
+  <h2>Return to an investigated place?</h2>
+  <p id="confirmText"></p>
+  <div class="row"><button class="primary" id="confirmYes">Go anyway (uses 1 visit)</button><button id="confirmNo">Cancel</button></div>
+</div></div>
+
+<div class="modal hidden" id="answerModal"><div class="box">
+  <h2>Who moved the moon lantern?</h2>
+  <p class="small">Pick one person. You can say it or type it. Nothing is revealed until you confirm.</p>
+  <div class="row">
+    <button class="mic" id="ansRec" title="Say who you think it was">🎙</button>
+    <input type="text" id="ansText" placeholder="Say or type a name…" style="flex:1">
+    <button id="ansParse">Use this</button>
+  </div>
+  <div class="interim" id="ansInterim"></div>
+  <div class="whopick" id="ansWho">
+    <label><input type="radio" name="who" value="nora"> <b>Nora</b><span>the gardener</span></label>
+    <label><input type="radio" name="who" value="ben"> <b>Ben</b><span>the baker</span></label>
+    <label><input type="radio" name="who" value="iris"> <b>Iris</b><span>the theater manager</span></label>
+  </div>
+  <div class="field" style="align-items:start"><label>Which clue made you choose this person? <span class="small">(optional)</span></label>
+    <textarea id="ansReason" rows="3" placeholder="e.g. which clues convinced you, and why…"></textarea></div>
+  <div class="readback" id="ansReadback"></div>
+  <div class="row" style="margin-top:16px">
+    <span class="spacer"></span>
+    <button id="ansCancel">Keep investigating</button>
+    <button class="primary" id="ansConfirm">Confirm &amp; reveal</button>
+  </div>
+</div></div>
+
+<div class="toast hidden" id="toast"></div>
+
+<script src="/web/common.js"></script>
+<script src="/web/game.js"></script>
+</body>
+</html>

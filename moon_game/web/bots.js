@@ -1,7 +1,7 @@
-// Bot debug page: four columns, one per investigation partner (see 'Bot设置界面功能及设定.png').
+// Bot debug page: one column per investigation partner (see 'Bot设置界面功能及设定.png').
 // Test lines asked here are NOT recorded as game dialogue and never change game state.
 
-const BOTS = ["bot_1", "bot_2", "bot_3", "bot_4"];
+const BOTS = ["bot_1", "bot_2", "bot_3"];
 let CFG = null, HW = { boards: [], bindings: {} }, SET = null;
 const HEAR = { zh: "你好，我是你的调查伙伴。", en: "Hello, I'm your investigation partner. Let's find the moon lantern together." };
 
@@ -157,11 +157,11 @@ async function testLine(b, mode, text) {
 function devOf(b) { return Object.keys(HW.bindings || {}).find((d) => HW.bindings[d] === b) || null; }
 function boardOf(b) { const d = devOf(b); return (HW.boards || []).find((x) => x.device_id === d && x.connected); }
 
-async function loadHW() { HW = await api("/api/hw/status"); renderHW(); }
+async function loadHW() { HW = await api("/api/hw/status"); renderHW(); renderShakeLive(); }
 
 function renderHW() {
   if (!CFG) return;
-  const known = new Set(["esp32-1", "esp32-2", "esp32-3", "esp32-4", ...Object.keys(HW.bindings || {}), ...(HW.boards || []).map((x) => x.device_id).filter(Boolean)]);
+  const known = new Set(["esp32-1", "esp32-2", "esp32-3", ...Object.keys(HW.bindings || {}), ...(HW.boards || []).map((x) => x.device_id).filter(Boolean)]);
   const cal = (SET && SET.imu_calibration) || {};
   for (const b of BOTS) {
     const sel = $(`[data-bind="${b}"]`);
@@ -242,6 +242,80 @@ function renderConversationControls() {
   $$("[data-npchear]").forEach((x) => x.onclick = () => { Speech.cancel(); Speech.say(x.dataset.npchear, NPC_HEAR[x.dataset.npchear]); });
 }
 
+// ------------------------------------------------------------------ background sounds
+// Two levels per sound (normal, and while someone speaks), 0-300%. Saved when a slider is let go;
+// Listen plays the loop at that level, and follows the slider while you drag it.
+let ambPreview = null;      // { name, key, node }
+function stopAmbPreview() {
+  if (ambPreview) ambPreview.node.stop();
+  ambPreview = null;
+  $$("[data-ambplay]").forEach((b) => b.classList.remove("on"));
+}
+
+function renderAmbience() {
+  $$(".ambcard").forEach((card) => {
+    const name = card.dataset.amb;
+    const cur = (CFG.ambience || {})[name] || { volume: 1, under_speech: 0.4 };
+    card.querySelectorAll("[data-ambk]").forEach((input) => {
+      const k = input.dataset.ambk;
+      const label = card.querySelector(`[data-ambv="${k}"]`);
+      input.value = Math.round(cur[k] * 100);
+      label.textContent = input.value + "%";
+      input.oninput = () => {
+        label.textContent = input.value + "%";
+        if (ambPreview && ambPreview.name === name && ambPreview.key === k) ambPreview.node.set(input.value / 100);
+      };
+      input.onchange = async () => { CFG = await api("/api/botconfig", { ambience: { [name]: { [k]: input.value / 100 } } }); };
+    });
+    card.querySelectorAll("[data-ambplay]").forEach((btn) => btn.onclick = () => {
+      const k = btn.dataset.ambplay;
+      const same = ambPreview && ambPreview.name === name && ambPreview.key === k;
+      stopAmbPreview();
+      if (same) return;                          // a second click stops it
+      const node = loopSound(name);
+      node.set(card.querySelector(`[data-ambk="${k}"]`).value / 100);
+      node.play();
+      ambPreview = { name, key: k, node };
+      btn.classList.add("on");
+    });
+  });
+}
+
+// ------------------------------------------------------------------ shake to interrupt
+const SHK_FMT = { gyro: (v) => v + "°/s", reversals: (v) => "×" + v, window: (v) => Number(v).toFixed(1) + " s", cooldown: (v) => Number(v).toFixed(1) + " s" };
+
+function renderShake() {
+  const s = CFG.shake || {};
+  $("#shkOn").checked = s.enabled !== false;
+  $("#shkOn").onchange = async () => { CFG = await api("/api/botconfig", { shake: { enabled: $("#shkOn").checked } }); };
+  $$("[data-shk]").forEach((input) => {
+    const k = input.dataset.shk, label = $(`[data-shkv="${k}"]`);
+    input.value = s[k];
+    label.textContent = SHK_FMT[k](input.value);
+    input.oninput = () => { label.textContent = SHK_FMT[k](input.value); renderShakeLive(); };
+    input.onchange = async () => { CFG = await api("/api/botconfig", { shake: { [k]: Number(input.value) } }); };
+  });
+}
+
+// One bar per bot: how fast it is turning now, against the strength needed; "SHAKE" for 1.5 s after one
+function renderShakeLive() {
+  if (!CFG || !$("#shkLive")) return;
+  const need = Number($('[data-shk="gyro"]').value) || 180, full = Math.max(need * 2, 300);
+  const now = Date.now() / 1000;
+  $("#shkLive").innerHTML = Object.keys(CFG.bots).map((b) => {
+    const dev = Object.keys(HW.bindings || {}).find((d) => HW.bindings[d] === b);
+    const bd = (HW.boards || []).find((x) => x.device_id === dev && x.connected);
+    const name = esc(CFG.bots[b].meta.en.replace(/^The /, ""));
+    if (!bd) return `<div class="shkrow"><span>${name}</span><span class="small">not connected</span><span></span></div>`;
+    if (bd.imu_ok === false) return `<div class="shkrow"><span>${name}</span><span class="bad small">motion sensor not found</span><span></span></div>`;
+    const m = bd.motion || 0;
+    const hit = bd.last_shake && now - bd.last_shake < 1.5;
+    return `<div class="shkrow" style="--c:${CFG.bots[b].ring_color}"><span>${name}</span>
+      <div class="shkbar"><i style="width:${Math.min(100, m / full * 100)}%"></i><b style="left:${need / full * 100}%"></b></div>
+      <span class="${hit ? "shkhit" : "small"}">${hit ? "SHAKE" : Math.round(m) + "°/s"}</span></div>`;
+  }).join("");
+}
+
 async function loadConvo() {
   const s = await api("/api/state");
   Speech.lang = s.language;
@@ -261,6 +335,14 @@ document.addEventListener("mouth", (e) => {
   $("#llmStatus").textContent = `Claude ${SET.keys.anthropic ? "on" : "off · template lines"} · ElevenLabs ${SET.keys.elevenlabs ? "on" : "off · browser voice"}`;
   renderCols();
   renderConversationControls();
+  renderAmbience();
+  renderShake();
+  connectEvents((ev) => {
+    if (ev.type !== "shake") return;
+    const who = ev.bot_id && CFG.bots[ev.bot_id] ? CFG.bots[ev.bot_id].meta.en : "Unknown bot";
+    $("#shkLast").textContent = `${new Date().toLocaleTimeString()} · ${who} was shaken: ` +
+      (ev.acted ? "it woke up." : `nothing happened (${ev.status || "?"}).`);
+  });
   await loadHW();
   loadConvo();
   setInterval(() => { if (!document.hidden) loadHW(); }, 300);

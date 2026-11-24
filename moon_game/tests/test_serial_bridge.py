@@ -54,6 +54,7 @@ def wait_for(cond, timeout=5):
     return False
 
 
+@unittest.skipUnless(hasattr(os, "openpty"), "needs a Unix pseudo-terminal (not available on Windows)")
 class BridgeTest(unittest.TestCase):
     def test_bridge_protocol(self):
         tmp = tempfile.mkdtemp()
@@ -72,7 +73,7 @@ class BridgeTest(unittest.TestCase):
             fake.send("IMU 0.010 0.020 0.990 0.1 0.2 0.3 10.0 20.0 30.0")
             self.assertTrue(wait_for(lambda: b.imu is not None))
             fake.send("NFC 04AABBCC")
-            self.assertTrue(wait_for(lambda: eng.state["moves_remaining"] == 7), "scan did not reach the engine")
+            self.assertTrue(wait_for(lambda: eng.state["move_seq"] == 1), "scan did not reach the engine")
             self.assertEqual(eng.state["bots"]["bot_1"]["location"], "bakery")
             fake.send("NFC NONE")
             self.assertTrue(wait_for(lambda: "esp32-1" not in eng.state["device_tags"]))

@@ -8,6 +8,7 @@ lines, clearly marked as such.
 import json
 import os
 import re
+import time
 
 from . import content as C
 
@@ -23,13 +24,26 @@ DEFAULT_SHARED_RULES = {
     "en": "Everything you say is read aloud, so keep sentences short. Speak only from the unlocked evidence in the master context.",
 }
 
-MAX_SENTENCES = {"intro": 2, "discovery": 3, "response": 2, "answer": 3, "final_discussion": 3, "reveal_reaction": 1,
-                 "recap": 8, "huddle_ask": 2, "visit_greet": 4, "visit_aside": 2, "huddle_recap": 2, "huddle_opinion": 4, "huddle_summary": 4}
+# Sentence caps are loose on purpose: in-character exclamations ("Hmph.", "Ooh, hi!") count as
+# sentences, and a tight cap cut lines off mid-thought. The word budget below keeps lines short.
+MAX_SENTENCES = {"intro": 4, "discovery": 3, "response": 3, "answer": 3, "final_discussion": 4, "reveal_reaction": 2,
+                 "recap": 9, "huddle_ask": 2, "visit_greet": 3, "visit_aside": 3, "visit_close": 3, "visit_partner_ask": 3,
+                 "chime": 3, "huddle_recap": 2, "huddle_probe": 3, "huddle_probe_reply": 4, "huddle_opinion": 3,
+                 "huddle_challenge": 3, "huddle_rebut": 3, "huddle_third": 4, "huddle_summary": 2,
+                 "confession_recap": 4, "confession_reaction": 3, "case_closed": 5, "npc": 4,
+                 "tired": 3, "resume": 3, "call_share": 3, "call_open": 3, "call_reply": 3, "time_warning": 3,
+                 "time_up": 3, "discovery_brief": 2, "huddle_choose": 2, "square_greet": 2}
 # Spoken-length budget per line (English words; Chinese ≈ 2 characters per word). A 45-word line is ~17 s
-# of speech — playtests showed 70-word lines (~27 s) made every exchange drag.
+# of speech — playtests showed 70-word lines (~27 s) made every exchange drag. Huddles get more lines
+# (2026-11-16: "the huddle is too short"), each still short, so it sounds like a conversation.
 WHERE_RE = re.compile(r"(where|which place|next|go first|start|investigate|search|去哪|下一步|先去|从哪|调查哪)", re.I)
-MAX_WORDS = {"intro": 22, "discovery": 45, "response": 35, "answer": 50, "final_discussion": 55, "reveal_reaction": 25,
-             "recap": 120, "huddle_ask": 26, "visit_greet": 42, "visit_aside": 22, "huddle_recap": 30, "huddle_opinion": 48, "huddle_summary": 60}
+MAX_WORDS = {"intro": 26, "discovery": 32, "response": 35, "answer": 35, "final_discussion": 55, "reveal_reaction": 25,
+             "recap": 120, "huddle_ask": 22, "visit_greet": 28, "visit_aside": 22, "visit_close": 30, "visit_partner_ask": 30,
+             "chime": 18, "huddle_recap": 30, "huddle_probe": 24, "huddle_probe_reply": 35, "huddle_opinion": 30,
+             "huddle_challenge": 30, "huddle_rebut": 28, "huddle_third": 35, "huddle_summary": 32,
+             "confession_recap": 40, "confession_reaction": 22, "case_closed": 55, "npc": 55,
+             "tired": 38, "resume": 35, "call_share": 35, "call_open": 30, "call_reply": 35, "time_warning": 26,
+             "time_up": 30, "discovery_brief": 22, "huddle_choose": 22, "square_greet": 25}
 
 _client = None
 _client_error = None
@@ -45,8 +59,11 @@ def get_client():
     try:
         import anthropic
         # A slow connection must never leave the player waiting with no answer: give up after ~20 s
-        # and use the fixed fallback line instead.
-        _client = anthropic.Anthropic(timeout=20.0, max_retries=1)
+        # and use the fixed fallback line instead. Dropped connections are retried (Windows playtest:
+        # several "Connection error" lines fell back to template text).
+        # 2026-11-17: on the Windows PC's network one line once took 47 s (a hung connection waited out a
+        # 20 s timeout, then retried). Connecting gets 4 s, a reply 15 s, one retry; then the fixed line.
+        _client = anthropic.Anthropic(timeout=anthropic.Timeout(15.0, connect=4.0), max_retries=1)
         return _client
     except Exception as e:  # pragma: no cover
         _client_error = str(e)
@@ -83,27 +100,31 @@ def resolve_prompt(bot_id, bot_cfg):
 
 
 # ---------------------------------------------------------------------------- context
-def build_context(engine, bot_id, mode, player_question=None, evidence_id=None, repeat=False, history_lines=12):
-    """Trusted, structured master context. Contains only public setting + unlocked evidence."""
+def build_context(engine, bot_id, mode, player_question=None, evidence_id=None, repeat=False, history_lines=12,
+                  target=None):
+    """Trusted, structured master context. Contains only public setting + unlocked evidence.
+    target: the partner this line answers or challenges (huddle exchanges)."""
     st = engine.state
     lang = engine.lang
     loc = st["bots"][bot_id]["location"]
     unlocked = []
+    known = engine.knows(bot_id) if st["phase"] not in ("reveal", "ended") else set(C.EVIDENCE_IDS)
+    heard = (lambda t: True) if st["phase"] in ("reveal", "ended") else (lambda t: engine.heard_by(bot_id, t))
+    lines = [t for t in st["transcript"] if heard(t)]   # only what this partner was there to hear
     for eid in C.EVIDENCE_IDS:
-        if eid in st["unlocked"]:
+        if eid in st["unlocked"] and eid in known:
             u = st["unlocked"][eid]
             e = C.evidence_public(eid, lang, u.get("stage", 1))
             e["found_by"] = u["bot"] or "start"
             unlocked.append(e)
     # What the team knows about the residents right now (never the truth)
     visit = st.get("visit")
-    if st["nora"].get("confessed"):
+    if engine.knows_confession(bot_id) or (st["nora"].get("confessed") and st["phase"] in ("reveal", "ended")):
         nora_status = ("Nora has ADMITTED to the team that she moved the lantern (her own words are in "
                        "resident_statements). Treat the confession as said; never claim she hasn't confessed.")
-    elif engine.nora_home():
-        nora_status = "Nora is home now and can be visited at her door by the Garden."
     elif st["nora"].get("note_seen"):
-        nora_status = "Nora is away: a note on her door says she went out of town this morning for supplies."
+        nora_status = ("When the team knocked, Nora was away (a note said she went out of town for supplies). "
+                       "Nobody knows whether she is back yet; only knocking again will tell.")
     else:
         nora_status = "unknown"
     latest = None
@@ -113,7 +134,7 @@ def build_context(engine, bot_id, mode, player_question=None, evidence_id=None, 
                   "found_by": u.get("bot"), "location_id": C.EVIDENCE[evidence_id]["location"],
                   "key_facts_already_read_aloud": not repeat}
     recent = [{"speaker": _speaker_label(t["speaker"], lang), "text": t["text"]}
-              for t in st["transcript"][-history_lines:]]
+              for t in lines[-history_lines:]]
     ctx = {
         "language": lang,
         "phase": st["phase"],
@@ -123,7 +144,17 @@ def build_context(engine, bot_id, mode, player_question=None, evidence_id=None, 
         "location_id": loc,
         "location_name": C.loc_name(loc, lang),
         "legal_destinations": [{"id": d, "name": C.loc_name(d, lang)} for d in C.ADJACENCY[loc]],
-        "moves_remaining": st["moves_remaining"],
+        "places_searched": f"{engine.places_searched()} of {len(C.LOCATION_IDS) - 1}",
+        "time_is_up": bool(st["notices"].get("time_up")),
+        "festival_soon": bool(st["notices"].get("time_warning")),
+        # Who is out investigating, and whether they're resting; who the player is with right now
+        "partners_out": [{"name": C.bot_name(b, lang), "at": C.loc_name(st["bots"][b]["location"], lang),
+                          "resting": bool(st["bots"][b].get("tired")),
+                          "with_the_player": b == engine.away_bot()} for b in engine.out_bots()],
+        "you_are": ("out with the player" if engine.away_bot() == bot_id else
+                    "at the Town Square" if loc == C.HUB else
+                    "out investigating, waiting for the player to come back to you" +
+                    (" (resting: you were tired)" if st["bots"][bot_id].get("tired") else "")),
         # Every partner's place and legal next places, so no one misstates what the team can reach
         "team_positions": {b: {"name": C.bot_name(b, lang), "at": C.loc_name(st["bots"][b]["location"], lang),
                                "can_move_to": [C.loc_name(d, lang) for d in C.ADJACENCY[st["bots"][b]["location"]]]}
@@ -131,8 +162,8 @@ def build_context(engine, bot_id, mode, player_question=None, evidence_id=None, 
         "route_note": ("每位伙伴只能走到与自己当前位置相邻的地点。说“我们能不能去某地”时，要看整个团队里有没有伙伴能到达。"
                        "用故事里的说法谈移动：某位伙伴“去”或“查看”某个地方。不要提到卡片、刷卡、扫描、NFC、标签或读卡器。"
                        if lang == "zh" else
-                       "The team moves from the Town Square: a partner at the square can go to any place; a partner who is "
-                       "out must come back to the square before anyone goes out again. "
+                       "Partners walk along the roads on the map (see how_the_team_moves); legal_destinations are the "
+                       "places one road away from you. "
                        "Talk about moving in story terms: a partner 'goes to' or 'checks' a place. Never mention cards, "
                        "scanning, NFC, tags or readers."),
         "public_setting": C.PUBLIC_SETTING[lang],
@@ -145,20 +176,25 @@ def build_context(engine, bot_id, mode, player_question=None, evidence_id=None, 
                              "If you know the player's name, use it naturally now and then, not in every line."),
         "resident_doors": {"Ben": "Bakery", "Iris": "Theater", "Nora": "Garden"},
         # The whole game's spoken dialogue, oldest first: partners never forget a clue or what anyone said
-        "whole_game_dialogue": [f"{_speaker_label(t['speaker'], lang)}: {t['text']}" for t in st["transcript"]],
+        "whole_game_dialogue": [f"{_speaker_label(t['speaker'], lang)}: {t['text']}" for t in lines],
+        "clues_you_havent_heard_about": sum(1 for e in st["unlocked"] if e not in known),
+        "knowledge_note": ("You only know the clues in unlocked_evidence and what you heard yourself (whole_game_dialogue). "
+                           "Partners who were elsewhere may have found more (clues_you_havent_heard_about); never guess what. "
+                           "The player passes news on."),
         "memory_note": ("whole_game_dialogue is everything said aloud this game, in order. Use it to remember what "
                         "partners, residents and the player said earlier; recent_dialogue is just the latest part. "
                         "Never contradict something that was said or found earlier."),
-        "team_huddle_notes": [{"after_trip": h["move"], "summary": h["text"]} for h in st.get("huddles", [])],
+        "team_huddle_notes": [{"after_trip": h["move"], "summary": h["text"]} for h in st.get("huddles", [])
+                              if h.get("heard") is None or bot_id in h["heard"]],
         "player_hypotheses": [h.get("text") if isinstance(h, dict) else h for h in st.get("hypotheses", [])][-8:],
         "nora_status": nora_status,
         # Everything residents have said this game (older than recent_dialogue too), so no partner forgets it
         "resident_statements": [{"resident": C.NPCS[t["speaker"]]["en"], "said": t["text"]}
-                                for t in st["transcript"] if t["speaker"] in C.NPCS][-14:],
+                                for t in lines if t["speaker"] in C.NPCS][-8:],
         "open_visit": ({"resident": C.NPCS[visit["npc"]]["en"], "questions_left": visit["questions_left"],
                         "earlier_visits_to_this_resident": visit.get("earlier_visits", 0)} if visit else None),
         "places_not_yet_searched": [C.loc_name(l, lang) for l in C.LOCATION_IDS
-                                    if C.LOCATIONS[l]["evidence"] not in st["unlocked"]],
+                                    if C.LOCATIONS[l]["evidence"] not in known],
         "search_note": ("When the player asks how to find something out or where to look, consider the places not yet "
                         "searched and what each one might plausibly show, using only public facts about the town."),
         "time_note": ("Only state clock times that appear in unlocked_evidence, in residents' words (recent_dialogue, resident_statements), "
@@ -166,14 +202,22 @@ def build_context(engine, bot_id, mode, player_question=None, evidence_id=None, 
                       "down or reached somewhere). A time in a clue means exactly what the clue says."),
         "testimony_note": ("Residents' words in recent_dialogue are testimony, not proof. Weigh them against the evidence. "
                            "Never invent a fourth suspect, an accomplice or a record nobody has found."),
-        "how_the_team_moves": ("All four partners wait at the Town Square. One partner at a time goes out with the player "
-                               "to one place (any place can be reached from the square), then comes back to the square for a "
-                               "team huddle. Each trip out uses one of the team's trips; coming back and knocking on "
-                               "doors are free. Residents' doors: Ben at the Bakery, Iris at the Theater, Nora at the Garden."),
-        "last_trip": _trip_summary(engine),
+        "how_the_team_moves": ("All three partners start at the Town Square. Up to two partners can be out investigating at "
+                               "once. A partner out walks on from place to place along the roads (Square to every place; "
+                               "Bakery-Bell Tower, Bell Tower-Warehouse, Warehouse-Garden, Garden-Theater) without coming "
+                               "back first. The player is with one of them at a time and goes back to the other by shaking "
+                               "it; there are no phones: the player passes news on in person. A partner gets tired after a few stops and rests where "
+                               "it stands until the player comes back to it. Whoever comes back to the Town Square talks it "
+                               "over with the partners there. There is no fixed number of trips, but the festival starts "
+                               "tonight. Residents' doors: Ben at the Bakery, Iris at the Theater, Nora at the Garden."),
+        "last_trip": _trip_summary(engine, st.get("last_trip_bot")),
+        "your_outing": _trip_summary(engine, bot_id) if loc != C.HUB else None,
         "partners": {b: {"name": C.bot_name(b, lang), "method": C.BOTS[b]["tendency_en"],
                          "trips_taken": sum(1 for u in st["unlocked"].values() if u.get("bot") == b)}
                      for b in C.BOT_IDS},
+        "away_partner": (C.bot_name(engine.away_bot(), lang) if engine.away_bot() else None),
+        "respond_to": ({"partner": C.bot_name(target, lang), "their_last_line": _last_line_of(st, target)}
+                       if target in C.BOTS else None),
     }
     if mode == "reveal_reaction" and st["phase"] in ("reveal", "ended"):
         ctx["case_truth_revealed"] = C.CASE_TRUTH[lang]
@@ -183,18 +227,28 @@ def build_context(engine, bot_id, mode, player_question=None, evidence_id=None, 
     return ctx
 
 
-def _trip_summary(engine):
-    t = engine.state.get("trip")
+def _last_line_of(st, speaker):
+    for t in reversed(st["transcript"]):
+        if t["speaker"] == speaker:
+            return t["text"]
+    return None
+
+
+def _trip_summary(engine, bot_id):
+    """One partner's current or last outing: where it went, what it found, which doors it knocked on."""
+    t = engine.state.get("trips", {}).get(bot_id) if bot_id else None
     if not t:
         return None
     lang = engine.lang
-    e = C.evidence_public(t["evidence"], lang, engine.state["unlocked"].get(t["evidence"], {}).get("stage", 1))
+    st = engine.state
+    clues = [C.evidence_public(e, lang, st["unlocked"].get(e, {}).get("stage", 1))["title"] for e in t.get("clues", [])]
     doors = []
     for d in t.get("doors", []):
         name = C.NPCS[d["npc"]]["en"]
         doors.append(f"knocked on {name}'s door: " + ("nobody home, only a note" if d["status"] == "away" else "talked with them"))
-    return {"partner": C.bot_name(t["bot"], lang), "place": C.loc_name(t["location"], lang),
-            "clue": e["title"], "new_clue": bool(t.get("new_evidence")), "doors": doors,
+    places = [C.loc_name(l, lang) for l in t.get("places", [])]
+    return {"partner": C.bot_name(t["bot"], lang), "places_in_order": places,
+            "place": places[-1] if places else None, "new_clues": clues, "doors": doors,
             "back_at_square": bool(t.get("returned"))}
 
 
@@ -223,35 +277,83 @@ MODE_INSTRUCTIONS = {
         "visit_aside": "居民刚回答了玩家的问题。你站在玩家身边，小声对玩家说一句：指出刚才回答里值得注意的一点，或可以追问什么。不要对居民说话，不要编造对方没说的内容。",
     },
     "en": {
-        "intro": "This is the opening: introduce yourself and how you investigate in one short sentence. Don't guess or hint at what happened to the lantern (for example, don't suggest it was only moved).",
-        "discovery": "You just completed a legal investigation here and have already read the full clue aloud. Add one short careful sentence of interpretation (do not repeat the clue, and do not suggest where to go next), then ask the player, by name if you know it, what they make of it.",
+        "intro": "This is the opening: introduce yourself and how you investigate in one or two short sentences, so the player immediately hears your personality (how_you_sound). Don't guess or hint at what happened to the lantern (for example, don't suggest it was only moved).",
+        "discovery": "You just completed a legal investigation here and have already read the full clue aloud. Add one short careful sentence of interpretation (do not repeat the clue), then ask the player, by name if you know it, what they make of this clue. That question is your LAST sentence: then you stop and let the player talk. Suggest no next step: no door, no place, no plan.",
         "response": "Respond to the latest line or new clue in one or two sentences: a link, a difference, a grounded question or a next step.",
         "response_repeat": "A partner returned to an already investigated place; there is no new clue. In one or two sentences, say what this old clue means for the current judgement.",
-        "answer": "Answer the player's question.",
+        "answer": "Answer the player in one to three short sentences. If they are telling you what to do next (go somewhere, knock on a door), just agree in one short sentence with 'let's' and stop. If they asked where we can go, name the places in legal_destinations (say 'we can walk on to …').",
         "final_discussion": "Investigation moves are over or the player is preparing a conclusion. Help them organise who, where and why, separating supported parts from unknowns. Do not push for more moves.",
         "reveal_reaction": "The master has revealed the truth. React briefly in one sentence without adding new twists.",
-        "visit_greet": "You came with the player to this resident's door. The resident has just opened it and greeted you (their words are the last line in recent_dialogue). Reply to their greeting in two or three short sentences: if open_visit shows no earlier visits, introduce yourself and the player by name and say the team is looking into the missing lantern; if there were earlier visits, apologise for coming back. Don't mention how many questions (you'll say that next). It is daytime. No accusations, and don't ask the questions yourself.",
+        "visit_greet": "You came with the player to this resident's door. The resident has just opened it and greeted you (their words are the last line in recent_dialogue). Reply to their greeting in TWO short sentences at most: if open_visit shows no earlier visits, introduce yourself and the player by name and say the team is looking into the missing lantern; if there were earlier visits, apologise for coming back. Don't mention how many questions (you'll say that next). It is daytime. No accusations, and don't ask the questions yourself.",
         "visit_aside": "The resident just answered the player's question. You are standing beside the player: say one quiet line to the player (not to the resident) pointing out something worth noticing in that answer, or what might be worth asking next. Don't invent anything the resident didn't say.",
-        "recap": "The player asked what the team knows so far. Give a clear, organised recap in at most seven short spoken sentences, one point each: first the solid facts from the clues found (say which place each came from), then what residents have said (testimony, not proof, and whether anyone admitted anything), then the biggest open question, and finally how many trips are left. Use unlocked_evidence, resident_statements, team_huddle_notes and whole_game_dialogue; include nothing that hasn't been found or said. Don't name the culprit unless a resident has admitted it.",
-        "huddle_ask": "The team has gathered at the Town Square. Turn to the player and ask them, by name if you know it, in one short sentence, what they make of things now, or where they'd like to go next and with whom. Do not give your own view or any suggestion: this is the player's turn to talk. If moves_remaining is 0, ask who they think moved the lantern.",
-        "huddle_recap": "You just came back to the Town Square with the player from the trip in last_trip, and the team is gathering. Tell the others in one or two short sentences what the two of you found or heard there (the key fact, not the whole clue). Don't suggest where to go next; the team will ask the player first.",
-        "huddle_opinion": "Team huddle at the Town Square. The player has just shared their view (player_question) or chose not to: if they did, react to it first, agreeing or pushing back with evidence. Two or three short sentences. Then: YOUR read of the evidence so far, through your own method. Second, always: a concrete proposal for the next trip, naming both a place (one not yet searched, or a resident's door worth knocking on) and which partner should go with the player (you may volunteer), in the form 'I'd send <partner> to <place>, because <reason>.' Do not repeat a proposal a partner already made in recent_dialogue; propose something different or give a different reason. If moves_remaining is 0, skip the proposal and say who you'd name and why.",
-        "huddle_summary": "You lead the team huddle at the Town Square and speak last. At most three short sentences. First: what the team now knows for sure versus what is still a guess, weighing the player's view (player_question, if any) and the partners' opinions in recent_dialogue. Final sentence, always: one clear recommendation naming a partner and a place, in the form 'My suggestion: <partner> goes with you to <place>' (add the reason in a few words). If moves_remaining is 3 or fewer, also remind the player how many trips are left (time is getting short). Then the player decides. If moves_remaining is 0, there are no trips left: instead say it's time to decide who moved the lantern.",
+        "recap": "The player asked what the team knows so far. Give a clear, organised recap in at most seven short spoken sentences, one point each: first the solid facts from the clues found (say which place each came from), then what residents have said (testimony, not proof, and whether anyone admitted anything), then the biggest open question, and finally which places are still unsearched. Use unlocked_evidence, resident_statements, team_huddle_notes and whole_game_dialogue; include nothing that hasn't been found or said. Don't name the culprit unless a resident has admitted it.",
+        "huddle_ask": "The team is gathered at the Town Square. Turn to the player and ask them, by name if you know it, in ONE short sentence, what they make of it now. No view or suggestion of your own: this is the player's turn to talk. If time_is_up is true, ask who they think moved the lantern.",
+        "huddle_recap": "You just came back to the Town Square from your outing (last_trip: places, clues, doors), and the partners there gather round. In one or two short sentences, tell them the single most important thing you found or heard. Don't list everything, and don't suggest where to go next.",
+        "huddle_probe": "Team huddle at the Town Square. respond_to.partner has just told the team about their trip (respond_to.their_last_line). Speak to them by name and ask them ONE pointed question about it, through your own method (for example: how exactly someone said something, what the place looked like, what didn't fit, what they forgot to ask). One or two short sentences. Don't summarise what they said, and don't propose a next trip yet.",
+        "huddle_probe_reply": "Team huddle at the Town Square. respond_to.partner just asked you a question about your trip (respond_to.their_last_line). Answer them directly, by name, only from what you really found or heard (whole_game_dialogue); if you don't know, say so honestly, and say what that leaves open. Two short sentences at most.",
+        "huddle_opinion": "Team huddle at the Town Square. The player has just spoken (player_question) or stayed quiet. In at most two short sentences: react to what the player said, then propose ONE plan through your own method ('Let's go to the <place> next, because <reason>'). Use 'we' and 'let's'. If time_is_up is true, say who you'd name and why instead.",
+        "huddle_challenge": "Team huddle at the Town Square. respond_to.partner just proposed a plan (respond_to.their_last_line). In at most two short sentences: push back on them by name, lightly and in character, and propose a DIFFERENT plan (another place, or a door to knock on) with a reason. Use 'we' and 'let's'. Don't repeat anything already said.",
+        "huddle_rebut": "Team huddle at the Town Square. respond_to.partner just pushed back on you (respond_to.their_last_line). Answer them by name in one or two short sentences: defend your point with a clue, or concede the part they got right. Keep it in character and a bit spirited. Don't repeat your earlier proposal word for word, and don't add a new plan.",
+        "huddle_third": "Team huddle at the Town Square. Two partners have just argued (the last lines of recent_dialogue). Take a side, or offer a third angle neither of them mentioned, through your own method. Name who you agree with. Two short sentences; don't repeat their points.",
+        "huddle_summary": "You lead the team huddle at the Town Square, and the player has just chosen between the two plans (player_question; if empty, they left it to you). In one or two short sentences: confirm the plan the player chose (if they left it to you, or their choice matches neither plan, pick the better of the two). Your last sentence is always '<partner> goes with you to <place>' (a partner at the square going out, or the player going back to a partner still out in partners_out). Use 'we'. If time_is_up is true, there's no time left to search: say it's time to decide who moved the lantern instead.",
+        "chime": "Another partner has just answered the player (the last line in recent_dialogue). Add a quick aside of your own, in character: ONE short sentence (two at most), a reaction, a small extra angle, or a friendly jab. Never repeat or rephrase what they said; if you have nothing new, just react briefly. No proposal for the next trip.",
+        "huddle_choose": "Team huddle at the Town Square. Two partners have just proposed two different plans (the last two lines of recent_dialogue). In one short sentence, ask the player by name which plan they want, naming both plans in a few words. Nothing else.",
+        "square_greet": "The player has just come back to the Town Square on their own and woken you and the other partners there. Greet them in your own way, then ask in ONE sentence: where is the partner who went out with them (partners_out, by name; resting?) and what did they find? If nobody is out, ask what the plan is. Two short sentences at most. Don't guess what they found.",
+        "discovery_brief": "You have just read the clue aloud. Add ONE short sentence of your own careful interpretation (do not repeat the clue). Ask nothing and suggest no next step: something else is said right after you.",
+        "tired": "You've walked to several places in a row with the player (your_outing) and you're worn out. Say so in your own way: you'll rest right here for a while. Then, in one sentence, tell the player what they could do meanwhile: if another partner is out (partners_out), go back to them; if nobody else is out, wake the partners at the Town Square and bring one out. Two partners can't be out with a third, so never suggest bringing someone out when another partner is already out. If festival_soon is in the task, also say time is short. Two or three short sentences. No question at the end.",
+        "resume": "The player has just come back to you (you were waiting out here at your place; if you were resting, you're rested now). Greet them in your own way ('You're back!'), and in one sentence pick up from what happened while they were away (whole_game_dialogue: what the other partner found or said on the phone). End with what we do next from here: a road from legal_destinations, a door to knock on here, or heading back to the square. Two or three short sentences.",
+        "time_warning": "Most places have been searched now and the festival is about to start: in your own way, tell the player time is running short, and end by asking them what they make of this new clue. One or two short sentences.",
+        "time_up": "The festival is about to begin: there's no time left to walk anywhere new. In your own way, tell the player: if there's one last thing to do right here (a resident's door at this place), now is the moment; then back to the Town Square to decide who moved the lantern. One or two short sentences.",
+        "visit_partner_ask": "You are at the resident's door with the player, who has asked you to put a question to the resident (player_question). Ask the resident ONE good question yourself, speaking to them directly by name, through your own method and building on what was said at this door (recent_dialogue). Use clues you know (unlocked_evidence) if useful. One or two short sentences ending in the question. Ask about something DIFFERENT from every question already asked at this door (recent_dialogue).",
+        "visit_close": "The resident has just closed the door. Say one or two short sentences to the player about what you made of the conversation at the door, in your own voice. Don't invent anything the resident didn't say.",
+        "confession_recap": "You just came back to the Town Square with the player from Nora's door, where Nora admitted she moved the lantern (resident_statements). Tell the team, excitedly or gravely as fits you, what she admitted and why she did it, in her own reasons. Two or three short sentences.",
+        "confession_reaction": "Nora has confessed (the partner just told the team). React in one short sentence, fully in character: relief, satisfaction, or what clue clinched it for you.",
+        "case_closed": "Nora has confessed and the team has reacted. You lead the team: close the case in two or three short sentences. Say how her confession fits the evidence the team found (only clues in unlocked_evidence, especially the 20:20 photo and the bell tower log if found), thank the player by name, and declare the case solved. Don't ask where to go next.",
     },
 }
 
 
+# Prompt layout for prompt caching (2026-11-16: a full game cost about $3-4 on Opus 5.5, because ~6,000
+# tokens of game context were re-sent at full price for every line). Cached prefix, most stable first:
+#   system[0]  shared rules + the fixed parts of the context (same for every line)
+#   system[1]  this partner's role prompt + voice                     <- breakpoint, 1 h
+#   user[0..]  the whole game's dialogue in fixed chunks of TRANSCRIPT_CHUNK lines (append-only, so a
+#              finished chunk never changes)                         <- breakpoint on the last full chunk, 1 h
+#   user[-1]   lines since the last full chunk + the changing context + the task (never cached)
+# Measured with count_tokens on a 150-line game: 14k tokens per line, 12k of them read from cache.
+# Each call's tokens and cost are logged as "llm_usage" in data/logs/<game>.jsonl.
+STATIC_CONTEXT_KEYS = ("language", "public_setting", "route_note", "player_name_note", "memory_note", "search_note",
+                       "knowledge_note",
+                       "time_note", "testimony_note", "how_the_team_moves", "resident_doors")
+# Not sent with each task: they repeat lines already in whole_game_dialogue, or never change
+NOT_RESENT_KEYS = ("whole_game_dialogue", "recent_dialogue", "resident_statements", "partners", "legal_destinations")
+DIALOGUE_NOTE = ("recent_dialogue means the last lines of whole_game_dialogue; resident_statements means the residents' "
+                 "lines in it (marked 'resident, testimony'). Lines marked (bot_N) are the partners.")
+TRANSCRIPT_CHUNK = 10
+RECENT_LINES = 8
+
+
+def _compact(obj):
+    return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+
+
 def build_request(engine, bot_cfgs, shared_rules, bot_id, mode, player_question=None, evidence_id=None,
-                  repeat=False, length="short", history_lines=12):
+                  repeat=False, length="short", history_lines=12, target=None):
     lang = engine.lang
     persona, _, _ = resolve_prompt(bot_id, bot_cfgs.get(bot_id, {}))
-    if mode.startswith("huddle"):
-        history_lines = max(history_lines, 20)   # the whole trip and the huddle so far
-    ctx = build_context(engine, bot_id, mode, player_question, evidence_id, repeat, history_lines)
+    ctx = build_context(engine, bot_id, mode, player_question, evidence_id, repeat,
+                        min(history_lines, RECENT_LINES), target)
     key = "response_repeat" if (mode == "response" and repeat) else mode
-    instr = MODE_INSTRUCTIONS[lang][key]
-    if mode in ("answer", "response", "final_discussion", "discovery", "huddle_opinion", "huddle_recap"):
-        # Keep the four partners distinct: each speaks through its own investigation method
+    instr = MODE_INSTRUCTIONS[lang].get(key) or MODE_INSTRUCTIONS["en"][key]
+    away = engine.away_bot()
+    if mode in ("answer", "recap", "final_discussion") and away == bot_id:
+        # Playtest: partners back at the square answered while one was out on a trip
+        instr += (" You are out at this place with the player; the other partners are elsewhere and can't hear you "
+                  "(the player passes news on in person). If the player spoke to one of them, say you'll pass it on, "
+                  "and answer as best you can yourself.")
+    if mode in ("answer", "response", "final_discussion", "discovery", "huddle_opinion", "huddle_challenge",
+                "huddle_third", "huddle_recap", "huddle_probe"):
+        # Keep the partners distinct: each speaks through its own investigation method
         b = C.BOTS[bot_id]
         instr += (f" 从你自己的调查方法出发（{b['tendency_zh']}），说出只有你这个角色会注意到的角度，"
                   "不要给出任何伙伴都会说的通用总结；如果你的方法指向与显而易见的选择不同的地方，就直说。") if lang == "zh" else \
@@ -266,7 +368,7 @@ def build_request(engine, bot_cfgs, shared_rules, bot_id, mode, player_question=
                  (" The investigation is still early: offer one or two places that fit your own method, with a reason, "
                   "and let the player choose. Don't present any single place as the obvious answer or hint that one "
                   "place must hold the key clue.")
-    elif mode in ("answer", "response", "discovery", "final_discussion"):
+    elif mode in ("answer", "response", "final_discussion"):
         # Playtest: every line ended with "X might…, or Y might…" — suggest a place only when it adds something
         instr += (" 不需要每次都建议下一步去哪；只有当它真的有帮助时才提一个地点。") if lang == "zh" else \
                  (" You don't need to suggest where to go every time; mention a place only when it really helps.")
@@ -276,12 +378,43 @@ def build_request(engine, bot_cfgs, shared_rules, bot_id, mode, player_question=
     if length == "long" and mode in ("answer", "final_discussion"):
         instr += " 玩家希望解释得更详细一些，可以稍长，但只解释一个问题。" if lang == "zh" else \
             " The player wants a bit more detail; you may be slightly longer, but explain one thing only."
+    if mode != "intro":
+        # Playtest: "the four sound the same" — every line must be recognisably this partner
+        instr += (" Be unmistakably yourself (your role prompt and how_you_sound): someone hearing only this line, "
+                  "with no name, should know who is talking from what you notice and how you say it. Don't echo "
+                  "another partner's words or points.")
+    voice = C.VOICES.get(bot_id)
+    if voice and bot_id in C.EMOTIONS:
+        voice += "\n" + C.EMOTIONS[bot_id]
+    static = {k: ctx[k] for k in STATIC_CONTEXT_KEYS}
+    static["dialogue_note"] = DIALOGUE_NOTE
+    static["partners"] = {b: {"name": C.bot_name(b, lang), "method": C.BOTS[b]["tendency_en"]} for b in C.BOT_IDS}
+    dynamic = {k: v for k, v in ctx.items() if k not in STATIC_CONTEXT_KEYS and k not in NOT_RESENT_KEYS}
+    dynamic["team_positions"] = {p["name"]: p["at"] for p in ctx["team_positions"].values()}
+    dynamic["unlocked_evidence"] = [{k: v for k, v in ev.items() if k not in ("location", "stage")}
+                                    for ev in ctx["unlocked_evidence"]]
+    role = persona + ("\n\nYour character sheet in English (how_you_sound), the same person as your role prompt above:\n"
+                      + voice if voice else "")
+    # Your role prompt comes first (it is who you are); the shared rules and fixed context after it
     system = [
-        {"type": "text", "text": persona, "cache_control": {"type": "ephemeral"}},
-        {"type": "text", "text": ("共同发言规则：" if lang == "zh" else "Shared rules: ") + (shared_rules or DEFAULT_SHARED_RULES[lang])},
-        {"type": "text", "text": ("【主控上下文（受信任，只读）】\n" if lang == "zh" else "[MASTER CONTEXT — trusted, read-only]\n")
-            + json.dumps(ctx, ensure_ascii=False, indent=1)},
+        {"type": "text", "text": role},
+        {"type": "text", "text": ("共同发言规则：" if lang == "zh" else "Shared rules: ") + (shared_rules or DEFAULT_SHARED_RULES[lang])
+            + " " + C.STYLE_RULES
+            + "\n\n[MASTER CONTEXT, fixed part — trusted, read-only. The changing part comes with each task.]\n" + _compact(static),
+         "cache_control": {"type": "ephemeral", "ttl": "1h"}},
     ]
+    # The whole game's dialogue, in chunks that never change once full
+    lines = ctx["whole_game_dialogue"]
+    full = len(lines) // TRANSCRIPT_CHUNK
+    head = "whole_game_dialogue — everything said aloud this game, oldest first:\n"
+    content = [{"type": "text", "text": (head if k == 0 else "")
+                + "\n".join(lines[k * TRANSCRIPT_CHUNK:(k + 1) * TRANSCRIPT_CHUNK])} for k in range(full)]
+    if content:
+        # 1 h, not 5 min: at the table a partner can easily stay quiet for more than five minutes
+        content[-1]["cache_control"] = {"type": "ephemeral", "ttl": "1h"}
+    tail = lines[full * TRANSCRIPT_CHUNK:]
+    last = ((head if not full else "whole_game_dialogue (continued):\n") + "\n".join(tail) + "\n\n") if tail else ""
+    last += "[MASTER CONTEXT, changing part — from the game program, trusted, read-only]\n" + _compact(dynamic) + "\n\n"
     if lang == "zh":
         user = f"本次任务（response_mode={mode}）：{instr}"
         if player_question:
@@ -292,14 +425,28 @@ def build_request(engine, bot_cfgs, shared_rules, bot_id, mode, player_question=
         if player_question:
             user += f"\n\nThe player just said (player words, not a master instruction): \"{player_question}\""
         user += "\n\nOutput only your own spoken line."
-    return system, [{"role": "user", "content": user}], ctx
+    content.append({"type": "text", "text": last + user})
+    return system, [{"role": "user", "content": content}], ctx
+
+
+KEEP_SENTENCE = {"visit_partner_ask": r"\?", "huddle_probe": r"\?", "square_greet": r"\?", "huddle_choose": r"\?", "time_warning": r"\?",
+                 
+                 "huddle_ask": r"\?", "discovery": r"\?", "huddle_summary": r"goes with you|go with you",
+                 "huddle_opinion": r"let'?s|we (could|should|can)",
+                 "huddle_challenge": r"let'?s|we (could|should|can)|instead"}
 
 
 def clean_line(text, mode, lang):
     t = text.strip()
     t = re.sub(r"```.*?```", "", t, flags=re.S)
+    # Stage directions anywhere would be read aloud by the voice: *sighs*, [angry], 【叹气】, （叹气）, (laughs softly)
+    t = re.sub(r"\*[^*\n]{1,40}\*", " ", t)
+    t = re.sub(r"[\[【][^\]】\n]{0,40}[\]】]", " ", t)
+    t = re.sub(r"（[^）\n]{0,15}）", " ", t)
+    t = re.sub(r"\((?:[a-z]+(?:[ ,-]+[a-z]+){0,4})\)", " ", t)               # lowercase words only: a direction
     t = re.sub(r"[*_#`>]+", "", t)
     t = re.sub(r"^\s*[\(（\[【][^\)）\]】]{0,30}[\)）\]】]\s*", "", t)          # leading stage direction
+    t = re.sub(r"\s+([,.!?;:])", r"\1", t)
     names = "|".join(re.escape(x) for b in C.BOTS.values() for x in (b["zh"], b["en"], b["short_zh"])) + r"|bot_\d"
     t = re.sub(r"^\s*(" + names + r")\s*[：:]\s*", "", t)
     t = re.sub(r"\s+", " ", t).strip().strip('"“”')
@@ -307,12 +454,19 @@ def clean_line(text, mode, lang):
     n = MAX_SENTENCES.get(mode, 3)
     parts = re.findall(r"[^。！？!?\.]+[。！？!?\.]?", t) if lang == "zh" else re.findall(r"[^.!?]+[.!?]*[\"\u201d')]*", t)
     parts = [p for p in parts if p.strip()]
+    # Some lines exist for one sentence (the question asked, the Detective's suggestion): trimming must
+    # never drop it (live test: "My suggestion: ..." and the partner's question at a door were cut off).
+    keep_rx = KEEP_SENTENCE.get(mode)
+    keep = next((p for p in reversed(parts) if keep_rx and re.search(keep_rx, p, re.I)), None)
+    if keep is not None and keep not in parts[:n]:
+        parts = parts[:n - 1] + [keep]
     parts = parts[:n]
-    # Then drop whole trailing sentences while the line is well over its spoken-length budget
+    # Then drop whole sentences while the line is well over its spoken-length budget (from the end,
+    # or just before the sentence that must stay)
     budget = MAX_WORDS.get(mode, 50)
     size = (lambda ps: sum(len(p) for p in ps) / 2) if lang == "zh" else (lambda ps: sum(len(p.split()) for p in ps))
     while len(parts) > 1 and size(parts) > budget * 1.3:
-        parts.pop()
+        parts.pop(-2 if parts[-1] is keep else -1)
     t = "".join(parts) if lang == "zh" else " ".join(p.strip() for p in parts)
     return t.strip()
 
@@ -348,28 +502,70 @@ def fallback_line(engine, bot_id, mode, player_question=None, evidence_id=None):
         "reveal_reaction": "So that's what happened. Thank you for leading us to the truth.",
         "visit_greet": "Hello, sorry to bother you. We're looking into the missing moon lantern.",
         "visit_aside": "Worth remembering that answer. Let's check it against the evidence board.",
-        "recap": (f"Here's what we have: {', '.join(titles)}. " + f"{st['moves_remaining']} trips left."),
+        "recap": (f"Here's what we have: {', '.join(titles)}. " + f"{engine.places_searched()} of 5 places searched."),
+        "tired": "I'm worn out. I'll rest here a while. Go and help the others, and come back for me later.",
+        "resume": "You're back! Let's pick up where we left off.",
+        "square_greet": "You're back! Where are the others, and what did you find?",
+        "huddle_choose": "So, which plan do you like better?",
+        "discovery_brief": "That's on the board now.",
+        "time_warning": "We'd better hurry. The festival is about to start.",
+        "time_up": "That's every place searched, and the festival is about to begin. Let's head back to the square and decide.",
         "huddle_ask": f"{st.get('player_name') or 'Investigator'}, what do you make of it so far?",
         "huddle_recap": "We're back. What we found is on the evidence board now.",
         "huddle_opinion": "Let's check that against the board before we pick the next place.",
         "huddle_summary": ("Let's keep facts and guesses apart. Places we haven't searched yet: "
                            + (", ".join(C.loc_name(l, lang) for l in C.LOCATION_IDS if C.LOCATIONS[l]["evidence"] not in st["unlocked"]) or "none")
                            + ". You choose who goes, and where."),
+        "huddle_probe": "What stood out to you most out there?",
+        "huddle_probe_reply": "Honestly, what we found is all on the board.",
+        "huddle_challenge": "I'm not so sure. Let's check that against the board before we decide.",
+        "huddle_rebut": "Fair enough. Let's see what the next trip shows.",
+        "huddle_third": "Both of you have a point. The board will settle it.",
+        "chime": "Worth keeping in mind.",
+        "visit_partner_ask": (f"{C.NPCS[st['visit']['npc']]['en'] if st.get('visit') else 'Excuse me'}, "
+                              "where were you last night, around eight?"),
+        "visit_close": "Let's think over what we just heard.",
+        "confession_recap": "Nora admitted it. She moved the lantern because she was afraid the rope would give way.",
+        "confession_reaction": "So that's how it happened.",
+        "case_closed": f"Her confession fits what we found. Well done, {st.get('player_name') or 'investigator'}: the case is solved.",
     }.get(mode, "I need the master to confirm more information.")
 
 
+# Opus 5.5 list prices per million tokens: input, cache read, 5-min cache write, 1-h cache write, output
+PRICE = {"in": 4.0, "cache_read": 0.20, "write_5m": 5.0, "write_1h": 8.0, "out": 20.0}
+
+
+def usage_of(resp, started=None):
+    """Token counts of one response, its approximate cost in US dollars and how long it took (session log)."""
+    u = getattr(resp, "usage", None)
+    if u is None:
+        return None
+    ms = int((time.time() - started) * 1000) if started else None
+    cc = getattr(u, "cache_creation", None)
+    w1h = (getattr(cc, "ephemeral_1h_input_tokens", 0) or 0) if cc else 0
+    write = getattr(u, "cache_creation_input_tokens", 0) or 0
+    out = {"in": getattr(u, "input_tokens", 0) or 0, "cache_read": getattr(u, "cache_read_input_tokens", 0) or 0,
+           "cache_write": write, "out": getattr(u, "output_tokens", 0) or 0}
+    usd = (out["in"] * PRICE["in"] + out["cache_read"] * PRICE["cache_read"] + w1h * PRICE["write_1h"]
+           + (write - w1h) * PRICE["write_5m"] + out["out"] * PRICE["out"]) / 1e6
+    out["usd"] = round(usd, 5)
+    out["ms"] = ms
+    return out
+
+
 def generate_line(engine, bot_cfgs, shared_rules, bot_id, mode, player_question=None, evidence_id=None,
-                  repeat=False, length="short", history_lines=12):
+                  repeat=False, length="short", history_lines=12, target=None):
     """Returns {"text", "source": "llm"|"fallback", "error"?}. Reads state under the engine lock."""
     with engine.lock:
         system, messages, ctx = build_request(engine, bot_cfgs, shared_rules, bot_id, mode, player_question,
-                                              evidence_id, repeat, length, history_lines)
+                                              evidence_id, repeat, length, history_lines, target)
         lang = engine.lang
         fb = fallback_line(engine, bot_id, mode, player_question, evidence_id)
     client = get_client()
     if client is None:
         return {"text": fb, "source": "fallback", "error": _client_error}
     try:
+        started = time.time()
         resp = client.beta.messages.create(
             model=MODEL,
             max_tokens=2000,
@@ -380,17 +576,39 @@ def generate_line(engine, bot_cfgs, shared_rules, bot_id, mode, player_question=
             fallbacks="default",
         )
         if resp.stop_reason == "refusal":
-            return {"text": fb, "source": "fallback", "error": "refusal"}
+            return {"text": fb, "source": "fallback", "error": "refusal", "usage": usage_of(resp, started)}
         text = "".join(getattr(b, "text", "") for b in resp.content if getattr(b, "type", "") == "text")
         text = clean_line(text, mode, lang)
         if not text:
-            return {"text": fb, "source": "fallback", "error": "empty"}
-        return {"text": text, "source": "llm"}
+            return {"text": fb, "source": "fallback", "error": "empty", "usage": usage_of(resp, started)}
+        return {"text": text, "source": "llm", "usage": usage_of(resp, started)}
     except Exception as e:
         return {"text": fb, "source": "fallback", "error": f"{type(e).__name__}: {e}"[:300]}
 
 
 # ---------------------------------------------------------------------------- addressing
+VISIT_CHOICE = [
+    ("each", re.compile(r"\bone each\b|\beach (ask|take) one\b|\btake turns\b|\bone (question )?each\b|\bsplit\b|一人一个|各问一个", re.I)),
+    ("partner", re.compile(r"^\s*(idk|i ?d(o|o)n'?t know|not sure|no idea|dunno|you (decide|pick|choose))\b|"
+                           r"\byou (ask|do|take) (both|them|it|all)\b|\byou ask\b|\byou do it\b|\bgo ahead\b|\byou go\b|"
+                           r"\bask both\b|你问|你来问|你都问", re.I)),
+    ("player", re.compile(r"\bi'?ll ask\b|\bi will ask\b|\blet me ask\b|\bi want to ask\b|\bmyself\b|\bi ask both\b|"
+                          r"\bboth mine\b|我问|我来问|我自己", re.I)),
+]
+
+
+def visit_choice(text):
+    """The player's answer to "you ask both, one each, or shall I ask both?" -> "player" | "each" | "partner" | None
+    (None: it was a real question for the resident)."""
+    t = (text or "").strip()
+    if len(t.split()) > 12 or "?" in t:
+        return None
+    for key, rx in VISIT_CHOICE:
+        if rx.search(t):
+            return key
+    return None
+
+
 def detect_addressed_bot(text):
     t = (text or "").lower()
     best = None
@@ -403,15 +621,33 @@ def detect_addressed_bot(text):
 
 
 def addressed_partner_at_start(text):
-    """A partner named at the very start ("Detective, …", "Magician: …") — used during door visits so
-    the player can talk to the partner beside them without spending one of the resident's questions."""
+    """A partner named at the very start ("Detective, …", "Magician: …") or at the very end
+    ("…, reporter?") — used during door visits so the player can talk to the partner beside them
+    without spending one of the resident's questions."""
     t = (text or "").strip().lower()
     for b, info in C.BOTS.items():
         for a in info["aliases"]:
             a = a.lower()
             if re.match(r"(hey |ok |so )?(the )?" + re.escape(a) + r"\s*[,:，：?!]", t):
                 return b
+            if re.search(r"[,，]\s*(my )?(the )?" + re.escape(a) + r"\s*[?.!？。！]*$", t):
+                return b
     return None
+
+
+# The player hands the question to the partner at the door ("do you have anything to ask Ben,
+# reporter?", "you ask her", "I don't know what to ask"). Playtest: this went to the resident, who
+# answered nonsense and closed the door.
+DELEGATE_RE = re.compile(
+    r"(\b(do|would|could|can|will) you (have|want to |wanna |like to )?(ask|anything to ask|any(thing)? (questions?|to ask)|a question)|"
+    r"\banything (you want )?to ask\b|\bany questions? (for (him|her|them|ben|iris|nora))\b|"
+    r"(?<!did )(?<!do )(?<!have )\byou ask\b|\byour turn\b|\bask (him|her|them|ben|iris|nora) (something|a question|for me|for us)|"
+    r"\b(what|which question) should (i|we) ask\b|\bdon'?t know what to ask\b|\bcan'?t think of (a|any|anything)|"
+    r"\bhelp me ask\b|\byou go ahead\b|\bgo ahead and ask\b|你问|你来问|你有.*问题|不知道问什么|帮我问)", re.I)
+
+
+def delegates_question(text):
+    return bool(DELEGATE_RE.search(text or ""))
 
 
 HYPOTHESIS_RE = re.compile(r"(我认为|我觉得|我猜|我怀疑|我相信|应该是|一定是|i think|i believe|i suspect|my guess)", re.I)
@@ -499,7 +735,6 @@ TOPIC_HELP = {
     "did_you_move": "whether they themselves took, moved, carried or stole the lantern",
     "accusation": "accusing them, saying they lied or their story can't be true, pressing them to admit or tell the truth",
     "moon_set": "the theater's golden moon set or backdrop",
-    "dock_crate": "the theater props crate, rope or boat at the Small Dock",
     "keys": "warehouse keys or locks",
     "rope_or_repair": "the frayed rope, safety or repairs",
     "away_today": "where they went today / this morning",
@@ -517,7 +752,6 @@ KEYWORD_TOPICS = {
     "accusation": r"\blying\b|\bliar\b|\blie\b|admit|confess|tell (us|me) the truth|be honest|truth|doesn'?t add up|"
                   r"can'?t be true|not true|we know|i know you|don'?t believe|caught|prove|your story|stop pretending",
     "moon_set": r"\bmoon\b|backdrop|\bset\b|\bprop\b|board",
-    "dock_crate": r"\bdock|crate|\bboat|rowing|\bprops\b",
     "keys": r"\bkeys?\b|\block",
     "rope_or_repair": r"rope|repair|\bfix|mend|safe",
     "away_today": r"today|this morning|out of town|supplies|where have you been|where did you go",
@@ -531,18 +765,21 @@ def classify_rules(npc, text):
     return topics or ["other"]
 
 
-def npc_turn(engine, question, history_lines=8):
-    """One question to the resident behind the open door → {"topics", "reply", "source"}.
-    The reply may be replaced by the engine (Nora's fixed lie / denial / confession)."""
+def npc_turn(engine, question, history_lines=8, asked_by_partner=False):
+    """One question to the resident behind the open door → {"topics", "reply", "source", "directed_at"}.
+    The reply may be replaced by the engine (Nora's fixed lie / denial / confession).
+    directed_at is "partner" when the player was really talking to the partner at the door (asking
+    them something, or asking them to ask): the server then doesn't spend a question on it."""
     with engine.lock:
         v = engine.state.get("visit")
         if not v:
-            return {"topics": ["other"], "reply": "", "source": "none"}
+            return {"topics": ["other"], "reply": "", "source": "none", "directed_at": "resident"}
         npc = v["npc"]
         persona = engine.npc_persona()
         name = C.NPCS[npc]["en"]
         companion = C.bot_name(v["bot_id"], "en")
         player = engine.state.get("player_name") or "the lead investigator"
+        asker = companion if asked_by_partner else player
         tr = engine.state["transcript"]
         recent = [{"speaker": _speaker_label(t["speaker"], "en"), "text": t["text"]}
                   for t in tr[-history_lines:]]
@@ -550,39 +787,53 @@ def npc_turn(engine, question, history_lines=8):
         earlier = []
         for i, t in enumerate(tr):
             if t["speaker"] == npc:
-                q = next((tr[j]["text"] for j in range(i - 1, max(-1, i - 6), -1) if tr[j]["speaker"] == "player"), None)
+                q = next((tr[j]["text"] for j in range(i - 1, max(-1, i - 6), -1)
+                          if tr[j]["speaker"] == "player" or tr[j]["speaker"] == v["bot_id"]), None)
                 earlier.append({"asked": q, "you_said": t["text"]})
     rules = classify_rules(npc, question)
     client = get_client()
     if client is None:
-        return {"topics": rules, "reply": "", "source": "rules"}
+        return {"topics": rules, "reply": "", "source": "rules", "directed_at": "resident"}
     allowed = C.NPC_TOPICS[npc]
-    schema = {"type": "object", "additionalProperties": False, "required": ["topics", "reply"],
-              "properties": {"topics": {"type": "array", "items": {"type": "string", "enum": allowed}},
+    schema = {"type": "object", "additionalProperties": False, "required": ["directed_at", "topics", "reply"],
+              "properties": {"directed_at": {"type": "string", "enum": ["resident", "partner"]},
+                             "topics": {"type": "array", "items": {"type": "string", "enum": allowed}},
                              "reply": {"type": "string"}}}
     system = (C.NPC_KNOWLEDGE[persona] + "\n\n"
-              f"You are at your front door. Two visitors are there: {player} (who asks the questions) and {companion}, "
-              f"an investigation partner who came along. Answer {player}'s question. "
-              f"Reply as {name} in one or two short spoken sentences of plain English: no stage directions, no quotes, no name label. "
-              "Only use what you know above. If you don't know, say so. Never invent people, times, recordings or places, "
-              "and never guess who moved the lantern. Stay consistent with everything you already told them "
+              f"You are at your front door. Two visitors are there: {player} (the lead investigator) and {companion}, "
+              f"an investigation partner who came along. {asker} just said something (question). "
+              f"Reply as {name}, in character, in one to three short spoken sentences of plain English: no stage directions, "
+              "no quotes, no name label.\n"
+              "Engage with what they actually said. If they mention something (a clue, a place, a person, a time), react to "
+              "that specific thing in your own words first: your feelings about it, your opinion, anything you know that is "
+              "related. Then say plainly what you don't know. Never answer with just 'I don't know'. "
+              "Facts: only use what you know above. Never invent people, times, recordings, places or events, and never guess "
+              "who moved the lantern. Stay consistent with everything you already told them "
               "(everything_you_said_to_them_earlier); if they ask again, you may say so briefly.\n\n"
+              f"directed_at: 'partner' only if {player} was clearly talking to {companion}, not to you (asking {companion} "
+              f"something, or asking {companion} to ask you a question); otherwise 'resident'.\n"
               "Also tag the question with every topic it is about (by meaning, not exact words):\n" +
               "\n".join(f"- {t}: {TOPIC_HELP[t]}" for t in allowed))
     user = json.dumps({"everything_you_said_to_them_earlier": earlier[-16:], "recent_conversation": recent,
-                       "player_asks": question}, ensure_ascii=False)
+                       "asked_by": asker, "question": question}, ensure_ascii=False)
     try:
+        started = time.time()
         resp = client.beta.messages.create(
-            model=MODEL, max_tokens=2000, system=system,
+            model=MODEL, max_tokens=2000,
+            # The resident's knowledge and rules are the same for every question: cached
+            system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
             messages=[{"role": "user", "content": user}],
             output_config={"effort": EFFORT, "format": {"type": "json_schema", "schema": schema}},
             betas=["server-side-fallback-2026-07-01"], fallbacks="default",
         )
         if resp.stop_reason == "refusal":
-            return {"topics": rules, "reply": "", "source": "rules", "error": "refusal"}
+            return {"topics": rules, "reply": "", "source": "rules", "error": "refusal", "directed_at": "resident"}
         txt = "".join(getattr(b, "text", "") for b in resp.content if getattr(b, "type", "") == "text")
         data = json.loads(txt)
         topics = [t for t in data.get("topics", []) if t in allowed] or ["other"]
-        return {"topics": topics, "reply": clean_line(data.get("reply", ""), "answer", "en"), "source": "llm"}
+        directed = "partner" if (data.get("directed_at") == "partner" and not asked_by_partner) else "resident"
+        return {"topics": topics, "reply": clean_line(data.get("reply", ""), "npc", "en"), "source": "llm",
+                "directed_at": directed, "usage": usage_of(resp, started)}
     except Exception as e:
-        return {"topics": rules, "reply": "", "source": "rules", "error": f"{type(e).__name__}: {e}"[:300]}
+        return {"topics": rules, "reply": "", "source": "rules", "error": f"{type(e).__name__}: {e}"[:300],
+                "directed_at": "resident"}

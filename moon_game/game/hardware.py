@@ -21,6 +21,47 @@ REMOVE_GRACE_S = 1.5   # a card must stay away this long to count as lifted (smo
 USB_VIDS = {0x1A86, 0x10C4, 0x303A, 0x239A, 0x0403}   # CH9102/CH340, CP210x, Espressif, Adafruit, FTDI
 
 
+SHAKE_DEFAULTS = {"enabled": True, "gyro": 180.0, "reversals": 2, "window": 1.2, "cooldown": 2.0}
+
+
+class ShakeDetector:
+    """A quick back-and-forth shake (2026-11-24: shaking WAKES a partner — see server.handle_shake), from the board's gyroscope (IMU lines, about 10 a second).
+
+    Uses only the gyro vector, so it works whatever way the LSM9DS1 is mounted. A sample counts when the
+    rotation speed |g| is above `gyro` deg/s; a REVERSAL is a counted sample turning the opposite way to
+    the previous counted one (negative dot product). `reversals` reversals within `window` seconds is a
+    shake; then nothing for `cooldown` seconds. Lifting, tilting, carrying or setting a bot down turns it
+    one way (no reversal); knocking the table barely rotates it.
+    """
+
+    def __init__(self, params=None):
+        self.params = params or (lambda: SHAKE_DEFAULTS)
+        self.last_vec = None          # last fast rotation (vector, time)
+        self.reversals = []           # times of reversals inside the window
+        self.cooldown_until = 0.0
+        self.level = 0.0              # latest |g| (shown live in the Bot console)
+
+    def feed(self, gyro, t):
+        """gyro = (gx, gy, gz) in deg/s at time t. Returns True once per detected shake."""
+        p = {**SHAKE_DEFAULTS, **(self.params() or {})}
+        gx, gy, gz = gyro
+        mag = (gx * gx + gy * gy + gz * gz) ** 0.5
+        self.level = mag
+        if not p["enabled"] or mag < p["gyro"]:
+            return False
+        if self.last_vec is not None:
+            (px, py, pz), pt = self.last_vec
+            if t - pt <= p["window"] and px * gx + py * gy + pz * gz < 0:
+                self.reversals.append(t)
+        self.last_vec = ((gx, gy, gz), t)
+        self.reversals = [r for r in self.reversals if t - r <= p["window"]]
+        if t < self.cooldown_until or len(self.reversals) < int(p["reversals"]):
+            return False
+        self.reversals = []
+        self.cooldown_until = t + p["cooldown"]
+        return True
+
+
 class Board:
     def __init__(self, port):
         self.port = port
@@ -40,18 +81,22 @@ class Board:
         self.removed_at = None       # when the card last disappeared (pending "lifted")
         self.lines = []              # recent raw lines (debug panel only)
         self.write_lock = threading.Lock()
+        self.shake = None            # ShakeDetector, set by the bridge
+        self.last_shake = 0.0
 
     def view(self):
         return {"port": self.port, "device_id": self.device_id, "connected": self.connected, "info": self.info,
                 "nfc_uid": self.nfc_uid, "nfc_reader": self.nfc_reader, "imu": self.imu, "imu_ok": self.imu_ok,
                 "buttons": self.buttons, "last_seen": self.last_seen,
+                "motion": round(self.shake.level, 1) if self.shake else None, "last_shake": self.last_shake,
                 "recent_lines": self.lines[-12:]}   # raw messages from the board (debugging only)
 
 
 class HardwareBridge:
-    def __init__(self, engine, on_event=None):
+    def __init__(self, engine, on_event=None, shake_params=None):
         self.engine = engine
         self.on_event = on_event or (lambda e: None)
+        self.shake_params = shake_params or (lambda: SHAKE_DEFAULTS)   # adjustable in the Bot console
         self.boards = {}          # port -> Board
         self.paused = False       # True while flashing firmware
         self.stop = False
@@ -152,7 +197,15 @@ class HardwareBridge:
             try:
                 b.imu = [float(x) for x in line[4:].split()]
             except ValueError:
-                pass
+                return
+            b.imu_ok = True              # a sensor plugged in after connecting starts sending: it's there now
+            if len(b.imu) >= 6 and b.device_id:
+                if b.shake is None:
+                    b.shake = ShakeDetector(self.shake_params)
+                now = time.time()
+                if b.shake.feed(b.imu[3:6], now):
+                    b.last_shake = now
+                    self.on_event({"type": "hw", "event": "shake", "device_id": b.device_id})
             return
         if line in ("BTN DOWN", "BTN UP", "SPK DOWN", "SPK UP"):
             name, state = line.split()

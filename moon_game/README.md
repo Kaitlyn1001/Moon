@@ -38,26 +38,96 @@ console under ⚙ API keys (written only to the local `.env`).
 - Without an Anthropic key, partners speak short neutral template lines (tagged “template”); all rules still apply.
 - Without an ElevenLabs key, the browser's own voices are used.
 
-## How the team moves (version 2.1, from 地图.png)
+## How the team moves (version 4.0, 2026-11-24)
 
-- The **Town Square** is the base: all four partners start there, and every place can be reached from it.
-- **One partner at a time** goes out with the player: set them down at a place (uses one of 8 trips).
-  While one is out, setting down another is refused ("only one partner goes with you at a time").
-- At that place the partner reads the clue; at the Bakery / Theater / Garden they can also knock on the
-  resident's door (free).
-- Then set the partner back on the **Town Square** (free). That starts a **team huddle**: the returning
-  partner recaps the trip, the other partners each give a different opinion and propose who goes next and
-  where, and **the Detective sums up last** with one recommendation. The player decides.
-- The other roads on the printed map are story geography only (the cart's route over the bridge).
-- After the 8th trip the partner can still knock, then comes back; that last huddle leads to the final answer.
-- **The player speaks in every huddle.** Part 1: the returning partner recaps, then the Detective asks the player
-  what they think. The team waits ("Your turn" banner; trips are blocked) until the player says something or
-  presses Skip. Part 2: the other partners react to the player's view and propose who goes next and where, and
-  the Detective sums up. The kickoff huddle before the first trip works the same way.
+- The **Town Square** is the base: all four partners start there. There is **no trip budget** any more.
+- **Up to two partners investigate at once** (`content.MAX_OUT`). A third set down is refused ("... already out
+  investigating; that's as many as can go at once").
+- A partner out **walks on along the roads** from place to place (no coming back in between). Moves follow the
+  printed roads only (`content.ADJACENCY` = the roads); a move with no road is refused with the places it can reach.
+- **The player is with one partner at a time** (the *active* partner; only it talks, the others are elsewhere).
+  Setting a partner down at a place makes it the active one. To go back to the other partner out, **pat it gently on
+  the head** (accelerometer, `hardware.TapDetector`, Bot console → Pat to switch), or press "Go back to them" on its
+  card on screen. Moving the other partner without patting it first is refused ("give them a gentle pat first").
+  Patting a partner at the square, or the active one, does nothing. On a pat it greets the player ("You're back!")
+  and picks up from what happened meanwhile (mode `resume`).
+- **Tiredness:** each partner tires after a random 2 or 3 stops out (`content.TIRED_STEPS`). It says so, rests where
+  it stands (it can't walk on, but can be brought back to the square) and talks over the next step: go back to the
+  other partner, or send someone from the square. When the player comes back to it (pat / screen) it is rested.
+  Back at the square it is rested too.
+- **Phone calls:** when a partner finds a new clue while the other partner is out, it phones them (ring
+  `web/sfx/phone_ring.wav`, a generated stand-in until the author supplies a recording) — call_share, then the other
+  answers and they settle which of them the player goes with next. The player can also say "call the Reporter"
+  (`dialogue.detect_call`); a call never switches the player over by itself.
+- At a place the partner reads the clue; at the Bakery / Theater / Garden they can also knock on the resident's door
+  (the knocking partner must be standing there; knocking is not a move).
+- Setting a partner back on the **Town Square** starts a **team huddle** with the partners at the square (a partner
+  still out takes no part; if the Detective is out, another partner sums up).
+- **Nora** comes home when 3 places have been searched (`content.NORA_RETURNS_AFTER_CLUES`; the news comes in that
+  move's report). **Time pressure:** at the 4th place searched the partner says the festival starts soon; at the 5th
+  (all searched) it says there's no time left — back to the square to decide. Once everyone is back at the square
+  after that, the final discussion starts and nobody goes out again. The player can submit an answer at any time.
+- **Map (New map.pdf, 2026-11-18):** six places: Town Square in the middle, Bakery top left, Bell Tower top right,
+  Warehouse right, Garden bottom right, Theater bottom left. Two-way roads: Square-Bakery, Square-Bell Tower,
+  Square-Warehouse, Square-Garden, Square-Theater, Bakery-Bell Tower, Bell Tower-Warehouse, Warehouse-Garden,
+  Garden-Theater (nothing else; `content.MAP_EDGES`). The road Square-Warehouse crosses the bridge (story only).
+- Ben's, Iris's and Nora's houses hang off the Bakery, Theater and Garden. They are not places to move to: the partner
+  must already stand at that place, and knocking never uses a trip.
+- **The Bridge and the Small Dock are no longer places** (version 3.0). Their old cards (UIDs kept under
+  `retired_cards` in `data/game_config.json`) only say "The Bridge isn't a place we can search on this map. No trip
+  was used." The bridge is still in the story: the Bell Tower log sees the cart cross it.
+- **The player speaks in every huddle.** Part 1: the returning partner recaps the trip (including what a resident
+  said), another partner questions them about it, they answer, then the Detective asks the player what they
+  think. The team waits ("Your turn" banner; trips are blocked) until the player says something or presses Skip.
+  Part 2 is a real exchange: one partner reacts to the player and proposes a trip, a second partner pushes back
+  on them by name (a little friction is allowed), the first answers, a third voice takes a side when there is
+  one, and the Detective sums up last, naming who disagreed about what. Speakers rotate each trip. The kickoff
+  huddle before the first trip works the same way.
+- The opening explains moving, two partners, pats, phones and tiredness; the first two moves end with one line
+  naming the roads on from there (and the door, if a resident lives there).
 - After reading a clue the partner gives one short thought and asks the player what they make of it (no
   "go here next" advice on the spot).
+- A question the player asks outside a huddle: one partner answers; another adds a one-line aside (`chime`).
+  While a partner is out on a trip, only that partner answers — the others are at the square and can't hear.
 - At a resident's door: the resident greets, the partner replies, then the partner says (fixed line)
-  "<player> has two quick questions for you, <resident>." — no narrator line.
+  "<player> has two quick questions for you, <resident>." — no narrator line. If the player hands the question
+  over ("you ask her", "do you have anything to ask Ben, reporter?", "I don't know what to ask"), the partner
+  asks one question themself and the resident answers it (it counts as one of the two). Residents answer what
+  was actually asked: they react to a clue the player mentions before saying what they don't know.
+- **Sounds** (`web/sfx/`, supplied by the author): knocking on a door plays `knock.mp3` once; only when the
+  resident is home `door_open.mp3` follows, and the resident speaks after it. While the partner is out at the
+  Garden, `garden.mp3` loops (`river.mp3` was for the Bridge and the Small Dock, which left the map). Background sounds fade out when the
+  partner comes back and stop while the player is recording. Their levels, normal and while someone speaks,
+  are set in **Bot console → Background sounds** (0–300%, with Listen buttons) and apply to the game at once.
+- **Nora's confession ends the game.** After she confesses, the narrator asks the player to bring the partner back
+  to the square; there the partner tells the team, two partners react, the Detective closes the case, and the
+  reveal plays (solved). Nobody asks "where next?".
+- **Personalities.** Besides the formal prompts in `角色prompt/`, `content.VOICES` gives each partner a speaking
+  style (Detective dry and precise, Reporter quick and nosy, Magician theatrical, Caretaker gruff and practical)
+  and rivalries (Reporter ↔ Caretaker, Magician ↔ Detective) that drive the huddle arguments.
+- **Rings.** While a partner speaks its ring follows the loudness of its voice (auto-gain, so quiet voices also
+  swing from dark to bright). If ElevenLabs can't be reached the browser stand-in voice still makes the ring
+  flicker, and it uses a voice of the same gender (`content.VOICE_GENDER`). ElevenLabs requests are retried.
+- **Resident lights.** A fifth board, a Feather ESP32 V2 named `npc-lights` (`firmware/npc_lights/`), drives one
+  plain LED per resident (470 Ω each to GND): **Ben GPIO27 blue, Iris GPIO32 red, Nora GPIO33 yellow**. While a
+  resident speaks, the page sends their voice loudness and their LED flickers with it (PWM, `NPCL BEN 70`); it goes
+  off when they finish or are cut off. Power-up runs a test loop (Ben, Iris, Nora 2 s each, all 3 s, off 2 s) until
+  the server connects and turns it off. Bot console → Resident voices → Listen also flickers the light. On-screen
+  resident colours match the LEDs. Upload: arduino-cli (on the Windows PC in `%LOCALAPPDATA%\WhoStoleTheMoon\arduino-cli`,
+  ESP32 core 4.0.0), board `esp32:esp32:adafruit_feather_esp32_v2`; copy the sketch to an ASCII-only path first.
+- **Shake to interrupt**: gently shake the partner who is talking and the discussion pauses: their voice stops,
+  nobody else jumps in, the ring dims briefly and the screen says "Discussion paused". Ask something, press
+  "Continue discussion", or set a partner down somewhere to go on. Clues, positions and trips never change, and
+  cards always work. Calibrate in Bot console → Shake to interrupt (live motion bars per bot). The screen's
+  Stop & pause button does the same.
+- **Hold Space to talk**: recording starts when Space goes down and stops when it's released (the mic button
+  still works). Space in a text box is just a space.
+- **Voice input runs on this computer.** Run `python setup_voice.py` once per computer: it installs `vosk`
+  and downloads its small English model (~40 MB) into `models/` (not in git). The page then records plain WAV
+  (with a live mic-level meter) and the server turns it into text offline in about a second. Without it the
+  page falls back to the browser's online recognition (unreliable in China) and then ElevenLabs (needs the
+  key's "Speech to Text" permission). On Windows, Vosk can't open a path with Chinese characters, so the
+  server keeps a copy of the model in `%LOCALAPPDATA%\WhoStoleTheMoon\`.
 - While an answer is being prepared the page shows "<who> is thinking…" (after 8 s: "taking a while… slow
   connection?"); a second question is held back, and a failed request is reported. Claude calls give up after
   ~20 s and fall back to fixed lines, so the game never sits silent.
@@ -71,23 +141,79 @@ console under ⚙ API keys (written only to the local `.env`).
   (the kickoff summary sits under E0). A large "trips left" counter sits under the stage, with who is out right
   now; with 3 or fewer trips left the Detective also reminds the player in the huddle.
 
-## The case (content version 2.1 — replaces the Game Bible's case, 2026-11-10)
+## Playtest changes (2026-11-24, second round — author's 11 points)
+- **Huddles are short and the player speaks twice**: (return) the returner says the one key thing + the leader asks
+  the player → *wait* → two partners each propose a different plan (the second pushes back lightly) + the leader asks
+  which → *wait* → the leader confirms in a sentence ("<partner> goes with you to <place>"). ≤6 partner lines.
+- **After a clue the partner's question to the player is the last line** (no road reminder after it). If the partner
+  is tired or the festival warning comes, the clue thought is brief (`discovery_brief`) and that last line asks.
+  When the player says what to do next ("let's knock on Ben's door"), the partner just agrees in one sentence.
+- **Moving is "we"**: "Let's knock…", "We can walk on to…" — never "set me down" (`content.STYLE_RULES`).
+- **At a door** the partner asks the player: "you ask both, one each, or shall I ask both?" (voice: `dialogue.visit_choice`,
+  or the three buttons on the door banner). One each = the player first, then the partner asks on its own
+  (`/api/visit/partner_ask`, triggered by the page). Asking straight away counts as "I'll ask both".
+- **Door close sound** after the visit (`web/sfx/door_close.wav`, a generated stand-in until the author's file arrives;
+  then drop `Speech.SFX_FILE.door_close`).
+- **Rings are dark** except while that partner speaks or right after it was shaken (no idle breathing, no spin on
+  arrival, no red flash on a refused move).
+- **The Bell Tower log no longer mentions the Theater** (it leaked the Theater clue); "ten minutes from the Theater to
+  the bridge" is only in the public map note.
+- **Nora's return is not announced**; partners only know what they saw at her door.
+- **Shake = wake** (replaces shake-to-interrupt and the pat): shake the partner out that you're not with → go back to it;
+  shake any partner at the square → everyone there wakes up, one asks where the others are and what was found
+  (`engine.wake_square`, `square_greet`), the player tells them, then the short huddle. Shaken rings flash.
+  The screen's Stop & pause button still pauses a discussion.
+- **No phone calls** (neither automatic nor "call X"): the player passes news on in person.
+- **Only one game server can run** (Windows let two bind port 8020: the first held the bots' USB ports, the page
+  talked to the second, cards did nothing). A second start now says the game is already running and exits.
+
+## Three partners (2026-11-24, content 4.1)
+- The Caretaker (bot_4, esp32-4) was **removed** at the author's request: Detective, Reporter, Magician only. Removed from
+  `content.BOTS/VOICES/EMOTIONS`, the bindings, the Bot console and the other partners' role prompts (their "对老看守"
+  lines). `角色prompt/04_Caretaker_System_Prompt.md` is kept on disk but no longer loaded. An esp32-4 board would now
+  read as an unknown partner. Saves from 4.0 are discarded on load (content 4.1).
+  **Archive to add him back:** `Moon/archive_caretaker/` (role prompt, character sheet, emotions, voice settings, every removed line, and step-by-step restore notes).
+- With three partners a huddle often has only one other partner at the square: the returner (or the leader) then
+  makes the second proposal; after Nora's confession one partner reacts.
+
+## Claude's new-player playtest fixes (2026-11-24, third round — approved by the author)
+- **Partners only know what they saw, heard or were told.** `state.knows[bot]` (clue ids) grows when a partner finds
+  a clue, when the player mentions one to the partners listening (`content.CLUE_MENTIONS`, checked in
+  `engine.add_line` for player lines), and when partners meet at the square (`engine.pool_knowledge` on return and
+  at the finale). Each transcript line records who could hear it (`heard`: the partner with the player, or everyone
+  at the square); `dialogue.build_context` gives a partner only its known clues and the lines it heard. Nora's
+  confession is known only by those who heard it or were told (`nora.confession_known_by`). After the reveal,
+  everyone knows everything.
+- **Partners never solve it for the player** (`content.STYLE_RULES`): no "only Nora is left"; they point at what to
+  compare and agree once the player says it.
+- **Nora confesses only when confronted**: E5 + E6 found AND (an accusation, or last-night / did-you-move with evidence
+  named — `content.EVIDENCE_PRESS_RE` on the question). A plain "where were you?" gets her story plus the partner's
+  hint `press_hint_both`.
+- **Time by walks, not places** (`TIME_WARNING_MOVES = 6`, `TIME_UP_MOVES = 9`, no counter on screen). After time is up
+  nobody walks to a place (doors and returning still work); the time-up line says to do one last thing here (a door).
+- **Rules explained when needed**: the opening explains only moving; `tip_two_out` the first time two partners are out,
+  `tip_tired` / `tip_tired_two` the first time a partner tires (what to do; with two out: shake the other one).
+- The three role prompts' shared rules were out of date (four partners, 8 moves, shared evidence, team radio) — fixed.
+- Shorter door greeting; the partner's second question must differ from the first; "idk" at the door choice = the
+  partner asks both; narrator no longer re-asks "who goes first" after the kickoff decision.
+
+## The case (content version 3.0 — New map.pdf, 2026-11-18; the case itself dates from 2026-11-10)
 
 The case was reworked so no single clue or ordinary question gives the answer. Saves from older case
 versions are discarded on load (the page says the case was updated); devices and NFC cards are kept.
 
-**Places and clues (8 places)**
+**Places and clues (6 places).** Clue IDs are kept from version 2 so the resident and confession rules stay the
+same; E2 (Tracks on the Bridge) and E7 (Crate at the Dock) were removed with their places. The screen shows clue
+titles only, not IDs.
 
 | Clue | Place | What it shows | What it can't show |
 |---|---|---|---|
 | E0 Frayed Rope | Town Square | the lantern was a safety risk | who moved it |
 | E1 Missing Blue Cart | Bakery | first only the empty cart spot; asking Ben about the cart adds his account: someone borrowed it ~8pm, he never saw them | who borrowed it |
-| E2 Tracks on the Bridge | Bridge | a cart carried something gold toward the warehouse | who pushed it |
 | E3 Lantern in the Warehouse | Warehouse | where it is; laid on cloth, repair tools, lock not forced | who brought it |
 | E4 Unsigned Note | Garden | "...rope isn't safe... take it down first..." — a motive direction | name, destination |
 | E5 Theater Photo | Theater | time-stamped 20:20: Ben and Iris both at the theater, holding up its flat moon set | why 20:20 matters (needs E6) |
-| E6 Bell Tower Log | Bell Tower | 20:20: someone wheeled the lantern over the bridge (the crossing time, not when it was taken down) | the pusher's face |
-| E7 Crate at the Dock | Small Dock | red herring: an empty "THEATER PROPS" crate with old rope; after dark the boats stopped for the strong wind, no boat left, no sign of the lantern | anything about the lantern (Iris explains it: new backdrop cloth came by boat last week) |
+| E6 Bell Tower Log | Bell Tower | 20:20: someone wheeled the lantern over the bridge (the crossing time, not when it was taken down); notes the bridge is not a search spot and is at least ten minutes' walk from the Theater | the pusher's face |
 
 **Times.** Public: E1 "around eight", E5 and E6 "20:20" (checked, same clock), and the map note "at least ten
 minutes' walk from the Theater to the Bridge" (said in the intro, shown above the case file, in the partners'
@@ -107,7 +233,8 @@ visit; a reader resting on the door card doesn't knock again):
 - **Iris** (Theater) — blunt. The theater moon is a flat board; Ben helped her last night; the backstage camera
   may have photos; she and Nora both have warehouse keys (a key proves nothing by itself).
 - **Nora** (Garden) — away (note on the door) until the team huddle after the 4th trip, where word comes that she is home.
-  Her one fixed lie: "After eight last night I was at home the whole time." Asked if it was her: a fixed denial.
+  Her one fixed lie: "After eight last night I was at home the whole time." Pressed without the evidence, she answers
+  in her own nervous words, and the program makes sure "home all evening" is in it and that she never admits anything.
   **She confesses only when the program sees E5 and E6 unlocked AND the player challenges her** (her
   whereabouts, whether she moved it, or an accusation — judged by meaning, not keywords). Pressing her
   without that evidence never changes anything; after two tries the partner at the door says what's missing.
@@ -120,7 +247,7 @@ the model — uses those tags to unlock Ben's account and to choose Nora's lie, 
 **Final question:** "Who moved the moon lantern?" — Nora / Ben / Iris, plus an optional "Which clue made
 you choose this person?" that is recorded but never scored. The choice is read back and must be confirmed.
 Nora wins; Ben or Iris loses. Either way the reveal shows the full timeline and how E5 and E6 check each other.
-Nora's confession is not required.
+Nora's confession is not required; if she confesses, the case closes as solved when the partner gets back to the square.
 
 **Kept from earlier playtests:** the player is asked their name; partners speak in story terms (no "scan the
 card"); partners know every teammate's reachable places; lines are kept short.
@@ -129,7 +256,7 @@ card"); partners know every teammate's reachable places; lines are kept short.
 
 | File | Role | Changes game state? |
 |---|---|---|
-| `game/content.py` | Fixed case data: 8 places, 3 resident doors, square-based moves, clues E0–E7, resident knowledge and fixed lines, narrator lines, correct answer | read-only data |
+| `game/content.py` | Fixed case data: 6 places, 3 resident doors, map roads, square-based moves, clues E0, E1, E3–E6, resident knowledge and fixed lines, narrator lines, correct answer | read-only data |
 | `game/engine.py` | **Game master**: phase, positions, moves left, clue unlocks, confirmations, verdict, save file | **the only place** |
 | `game/dialogue.py` | Builds each partner's context (public setting + unlocked clues only) and returns a line | read-only |
 | `game/hardware.py` | Serial bridge for four ESP32 bots (Voicers firmware protocol) | only passes card reads to `engine.scan()` |
@@ -158,20 +285,23 @@ python3 -m unittest discover -s tests -v
 |---|---|---|
 | 1 | Town Square (start; the four bots park here) | 0463964CC42A81 |
 | 2 | Bakery | 04B91578CD2A81 |
-| 3 | Bridge | 047AD710CE2A81 |
+| 3 | (Bridge — removed in 3.0, card retired) | 047AD710CE2A81 |
 | 4 | Warehouse | 049C8914CE2A81 |
 | 5 | Garden | 04CA133AD22A81 |
 | 6 | Theater | 044E2959CE2A81 |
 | 7 | Bell Tower | 96D67E8E |
-| 8 | Small Dock (register it again: version 2.0 had dropped it) | C9A79829 |
+| 8 | (Small Dock — removed in 3.0, card retired) | C9A79829 |
 | — | Ben's door (next to the Bakery) | 04213767D22A81 |
 | — | Iris's door (next to the Theater) | 045AB532C92A81 |
 | — | Nora's door (next to the Garden) | 04C2C774D52A81 |
 
 Register the three door cards in the game page → Developer & setup → NFC cards → "Scan" next to each door.
-Register sticker 8 as the Small Dock.
+The Town Square has **four standing spots**, each with its own card registered as Town Square (Developer & setup →
+NFC cards → Town Square → "Scan another", up to 4; ✕ forgets one). Any partner may stand on any spot, in any order;
+moving between square spots does nothing, and coming back from a trip onto any square spot is a normal return.
+So the table has 12 cards: four square spots, five places and three doors.
 
-Routes the physical map must show: 1–2, 1–5, 1–6, 1–7, 2–3, 3–4, 3–7, 4–5.
+Roads the physical map shows (New map.pdf): 1–2, 1–7, 1–4, 1–5, 1–6, 2–7, 7–4, 4–5, 5–6.
 
 ## Running on another computer (Windows)
 

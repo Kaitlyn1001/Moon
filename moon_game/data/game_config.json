@@ -2,20 +2,21 @@
  "bindings": {
   "esp32-1": "bot_1",
   "esp32-2": "bot_2",
-  "esp32-3": "bot_3",
-  "esp32-4": "bot_4"
+  "esp32-3": "bot_3"
  },
  "nfc_registry": {
   "0463964CC42A81": "square",
   "04B91578CD2A81": "bakery",
-  "047AD710CE2A81": "bridge",
   "049C8914CE2A81": "warehouse",
   "04CA133AD22A81": "garden",
   "044E2959CE2A81": "theater",
   "96D67E8E": "bell_tower",
   "04213767D22A81": "door_ben",
   "045AB532C92A81": "door_iris",
-  "04C2C774D52A81": "door_nora",
+  "04C2C774D52A81": "door_nora"
+ },
+ "retired_cards": {
+  "047AD710CE2A81": "bridge",
   "C9A79829": "small_dock"
  },
  "language": "en"

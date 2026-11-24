@@ -1,4 +1,5 @@
-"""Rules tests for case version 2.1 (see game/content.py).
+"""Rules tests for case version 4.0 (New map.pdf: 6 places + 3 doors; two partners out at once, walking on along
+the roads, tiredness, pats and phone calls; see game/content.py).
 
 Run:  cd moon_game && python3 -m unittest discover -s tests -v
 
@@ -24,8 +25,18 @@ from game import dialogue as D                      # noqa: E402
 UIDS = {loc: f"04A1B2C3{i:02X}" for i, loc in enumerate(C.CARD_IDS)}
 
 
-def make_engine(tmp):
+class FixedLegs:
+    """Stands in for the engine's random generator: every partner tires after exactly `n` stops."""
+    def __init__(self, n):
+        self.n = n
+
+    def randint(self, a, b):
+        return self.n
+
+
+def make_engine(tmp, tire_after=99):
     eng = GameEngine(tmp)
+    eng.rng = FixedLegs(tire_after)              # most tests: nobody gets tired
     for card, uid in UIDS.items():
         eng.register_uid(uid, card)
     start(eng)
@@ -37,8 +48,9 @@ def start(eng):
     eng.start_introduction()
     eng.set_player_name("Tester")
     eng.finish_introduction()
-    r = eng.continue_huddle(None)                  # the kickoff huddle: the player skips their turn
-    eng.report_done(r["script"]["move"])
+    while eng.state.get("huddle_wait"):            # the kickoff huddle: the player skips both turns
+        r = eng.continue_huddle(None)
+        eng.report_done(r["script"]["move"])
 
 
 def tap(eng, dev, card, done=True):
@@ -54,9 +66,12 @@ def back(eng, dev, view=None):
     """Bring the partner back to the Town Square (free): part 1 of the huddle, then the player's turn
     (view, or Skip), then part 2. The part-2 result is returned as r["huddle2"]."""
     r = tap(eng, dev, "square")
-    if r.get("status") == "returned":
-        r["huddle2"] = eng.continue_huddle(view)
+    if r.get("status") == "returned" and eng.state.get("huddle_wait"):
+        r["huddle2"] = eng.continue_huddle(view)              # two plans, then "which one?"
         eng.report_done(r["huddle2"]["script"]["move"])
+        if eng.state.get("huddle_wait"):
+            r["huddle3"] = eng.continue_huddle(None)          # the player leaves it to the leader
+            eng.report_done(r["huddle3"]["script"]["move"])
     return r
 
 
@@ -67,19 +82,29 @@ def trip(eng, dev, card):
     return r
 
 
-def tap_confirm(eng, dev, card):
-    """Go back to an already-searched place and confirm on screen."""
-    r = eng.scan(dev, UIDS[card])
-    eng.tag_removed(dev)
-    r = eng.confirm_repeat(r["pending_id"], True)
-    eng.report_done(r["seq"])
-    return r
+def three_clues(also=()):
+    """Places for trips that find three new clues (Nora comes home after the third): `also` first, then filled up
+    with places that hold neither the Theater photo (E5) nor the Bell Tower log (E6)."""
+    places = list(also)
+    for p in ("bakery", "warehouse", "garden"):
+        if len(places) < C.NORA_RETURNS_AFTER_CLUES and p not in places:
+            places.append(p)
+    return places
+
+
 
 
 def ask_npc(eng, text):
     """What the server does for a question while a door is open (keyword topics, no model)."""
     npc = eng.state["visit"]["npc"]
-    return eng.npc_answer(D.classify_rules(npc, text), "")
+    return eng.npc_answer(D.classify_rules(npc, text), "", question=text)
+
+
+def request_text(system, messages):
+    """Everything a partner model is sent, as one string."""
+    content = messages[0]["content"]
+    parts = [b["text"] for b in system] + ([content] if isinstance(content, str) else [b["text"] for b in content])
+    return "".join(parts)
 
 
 def said(result, speaker):
@@ -98,15 +123,26 @@ class RulesTest(unittest.TestCase):
         return self.e.public_state()
 
     # ---------------------------------------------------------------- basics on the new map
+    def test_three_partners_no_caretaker(self):
+        self.assertEqual(C.BOT_IDS, ["bot_1", "bot_2", "bot_3"])
+        self.assertNotIn("bot_4", C.BOTS)
+        self.assertNotIn("Caretaker", " ".join(C.VOICES.values()) + C.PUBLIC_SETTING["en"] + C.NARRATION["en"]["opening"])
+        self.assertEqual(self.e.scan("esp32-4", UIDS["bakery"])["status"], "unknown_device")
+        self.assertEqual(D.detect_addressed_bot("caretaker, what do you think?"), None)
+
     def test_new_game(self):
         s = self.st()
-        self.assertEqual(s["moves_remaining"], 8)
+        self.assertEqual((s["places_searched"], s["places_total"], s["active"]), (0, 5, None))
+        self.assertNotIn("moves_remaining", s)                     # no trip budget any more
         self.assertEqual({b["location"] for b in s["bots"].values()}, {"square"})
         self.assertEqual([e["id"] for e in s["unlocked"]], ["E0"])
         self.assertEqual(s["phase"], "investigation")
-        self.assertIn("small_dock", C.LOCATIONS)
-        self.assertEqual(len(C.LOCATIONS), 8)
+        self.assertEqual(sorted(C.LOCATIONS), ["bakery", "bell_tower", "garden", "square", "theater", "warehouse"])
+        self.assertNotIn("bridge", C.LOCATIONS)
+        self.assertNotIn("small_dock", C.LOCATIONS)
         self.assertEqual(sorted(C.DOORS), ["door_ben", "door_iris", "door_nora"])
+        self.assertEqual(len(C.CARD_IDS), 9)
+        self.assertEqual(C.EVIDENCE_IDS, ["E0", "E1", "E3", "E4", "E5", "E6"])     # old IDs kept, E2/E7 gone
 
     def test_duplicate_and_same_place(self):
         r = self.e.scan("esp32-1", UIDS["bakery"])
@@ -115,82 +151,164 @@ class RulesTest(unittest.TestCase):
         self.assertEqual(self.e.scan("esp32-1", UIDS["bakery"])["status"], "duplicate")
         self.e.tag_removed("esp32-1")
         self.assertEqual(self.e.scan("esp32-1", UIDS["bakery"])["status"], "already_here")
-        self.assertEqual(self.st()["moves_remaining"], 7)
+        self.assertEqual(self.st()["places_searched"], 1)
 
     # ---------------------------------------------------------------- the square is the base
     def test_square_reaches_every_place(self):
         for loc in C.LOCATION_IDS:
             if loc != "square":
                 self.assertEqual(trip(self.e, "esp32-1", loc)["status"], "moved", loc)
-        self.assertEqual(self.st()["moves_remaining"], 1)
-        self.assertEqual(len(self.st()["unlocked"]), 8)
+        self.assertEqual(len(self.st()["unlocked"]), 6)
+        self.assertEqual(self.st()["places_searched"], 5)
 
-    def test_must_come_back_before_going_on(self):
+    def test_walk_on_along_the_roads(self):
         tap(self.e, "esp32-1", "bakery")
-        r = tap(self.e, "esp32-1", "bridge")                         # a road on the map, but not how the team moves
-        self.assertEqual(r["status"], "go_back_first")
-        self.assertIn("Town Square", r["message"])
-        self.assertEqual(self.st()["moves_remaining"], 7)
+        r = tap(self.e, "esp32-1", "bell_tower")                     # Bakery-Bell Tower: walk on, no return first
+        self.assertEqual(r["status"], "moved")
+        self.assertEqual(self.st()["places_searched"], 2)
+        r = tap(self.e, "esp32-1", "theater")                        # no road Bell Tower-Theater
+        self.assertEqual(r["status"], "illegal")
+        self.assertIn("Bakery", r["message"])
+        self.assertEqual(self.st()["bots"]["bot_1"]["location"], "bell_tower")
+        self.assertEqual(tap(self.e, "esp32-1", "warehouse")["status"], "moved")
 
-    def test_only_one_partner_out_at_a_time(self):
+    def test_two_partners_out_at_most(self):
         tap(self.e, "esp32-1", "bakery")
-        r = tap(self.e, "esp32-2", "garden")
-        self.assertEqual(r["status"], "one_out")
-        self.assertIn("The Detective", r["message"])
-        self.assertEqual(self.st()["moves_remaining"], 7)
-        back(self.e, "esp32-1")
         self.assertEqual(tap(self.e, "esp32-2", "garden")["status"], "moved")
+        self.assertEqual(self.st()["active"], "bot_2")               # the player goes with the one just set out
+        r = tap(self.e, "esp32-3", "theater")
+        self.assertEqual(r["status"], "two_out")
+        self.assertIn("The Detective", r["message"])
+        self.assertEqual(self.st()["bots"]["bot_3"]["location"], "square")
+        back(self.e, "esp32-1")
+        self.assertEqual(tap(self.e, "esp32-3", "theater")["status"], "moved")
 
-    def test_return_is_free_and_starts_a_huddle(self):
+    def test_shake_to_go_back_to_the_other_partner(self):
+        tap(self.e, "esp32-1", "bakery")
+        tap(self.e, "esp32-2", "garden")
+        r = tap(self.e, "esp32-1", "bell_tower")                     # the player is with the Reporter now
+        self.assertEqual(r["status"], "pat_first")
+        self.assertIn("shake", r["message"])
+        self.assertEqual(self.e.focus("bot_3")["status"], "at_square")        # see wake_square
+        self.assertEqual(self.e.focus("bot_2")["status"], "already_active")
+        r = self.e.focus("bot_1")
+        self.assertEqual(r["status"], "focused")
+        self.assertEqual([(i["speaker"], i["mode"]) for i in r["script"]["items"]], [("bot_1", "resume")])
+        self.assertEqual(self.st()["active"], "bot_1")
+        self.assertEqual(tap(self.e, "esp32-1", "bell_tower")["status"], "moved")
+        self.assertEqual(tap(self.e, "esp32-2", "theater")["status"], "pat_first")
+    def test_partner_tires_rests_and_recovers(self):
+        self.e.rng = FixedLegs(2)
+        r = tap(self.e, "esp32-2", "bakery")
+        self.assertNotIn("tired", [i.get("mode") for i in r["script"]["items"]])
+        r = tap(self.e, "esp32-2", "bell_tower")                    # second stop: tired
+        self.assertIn("tired", [i.get("mode") for i in r["script"]["items"]])
+        self.assertEqual(r["script"]["items"][-1]["text"], self.e.N("tip_tired", bot="The Reporter",
+                                                                    others="The Detective or The Magician"))
+        self.assertTrue(self.st()["bots"]["bot_2"]["tired"])
+        r = tap(self.e, "esp32-2", "warehouse")
+        self.assertEqual(r["status"], "resting")                    # it stays put
+        self.assertEqual(self.st()["bots"]["bot_2"]["location"], "bell_tower")
+        tap(self.e, "esp32-3", "theater")                           # the player helps someone else meanwhile
+        r = self.e.focus("bot_2")                                   # comes back: rested
+        self.assertTrue(r["was_tired"])
+        self.assertFalse(self.st()["bots"]["bot_2"]["tired"])
+        self.assertEqual(tap(self.e, "esp32-2", "warehouse")["status"], "moved")
+
+    def test_tired_partner_can_still_come_back_to_the_square(self):
+        self.e.rng = FixedLegs(1)
+        tap(self.e, "esp32-3", "garden")
+        self.assertTrue(self.st()["bots"]["bot_3"]["tired"])
+        r = back(self.e, "esp32-3")
+        self.assertEqual(r["status"], "returned")
+        self.assertFalse(self.st()["bots"]["bot_3"]["tired"])       # rested at the square
+        self.assertIsNone(self.st()["active"])
+
+    def test_no_phone_calls(self):
+        tap(self.e, "esp32-1", "bakery")
+        r = tap(self.e, "esp32-2", "theater")                       # both out: the player passes news on in person
+        self.assertNotIn("sfx", [i["kind"] for i in r["script"]["items"]])
+        self.assertFalse(hasattr(self.e, "phone_call"))
+        self.assertFalse(hasattr(D, "detect_call"))
+
+    def test_shaking_a_partner_at_the_square_wakes_the_team(self):
+        self.e.rng = FixedLegs(1)
+        tap(self.e, "esp32-2", "bakery")                            # tired right away: rests at the Bakery
+        r = self.e.wake_square("bot_3")                             # the player walks back alone and shakes the Magician
+        self.assertEqual(r["status"], "woken")
+        self.assertEqual(set(r["awake"]), {"bot_1", "bot_3"})
+        self.assertEqual([(i["speaker"], i["mode"]) for i in r["script"]["items"]], [("bot_3", "square_greet")])
+        self.assertIsNone(self.st()["active"])
+        self.e.report_done(r["script"]["move"])
+        self.assertTrue(self.st()["huddle_wait"])                   # the player tells them what happened
+        r2 = self.e.continue_huddle("The Reporter is resting at the Bakery; Ben's cart is gone.")
+        self.assertEqual(r2["script"]["items"][-1]["mode"], "huddle_choose")
+        self.assertNotIn("bot_2", {i["speaker"] for i in r2["script"]["items"]})
+        self.e.report_done(r2["script"]["move"])
+        r3 = self.e.continue_huddle("The Magician's plan.")
+        self.e.report_done(r3["script"]["move"])
+        self.assertEqual(tap(self.e, "esp32-3", "theater")["status"], "moved")
+        self.assertEqual(self.e.wake_square("bot_2")["status"], "wrong_phase")   # not at the square
+    def test_huddle_leaves_out_the_partner_still_out(self):
+        tap(self.e, "esp32-1", "bakery")                            # the Detective stays out
+        tap(self.e, "esp32-2", "theater")
+        r = back(self.e, "esp32-2")
+        items = r["script"]["items"] + r["huddle2"]["script"]["items"] + r["huddle3"]["script"]["items"]
+        self.assertNotIn("bot_1", {i["speaker"] for i in items})
+        summary = [i for i in items if i.get("mode") == "huddle_summary"][0]
+        self.assertEqual(summary["speaker"], "bot_3")               # someone at the square sums up instead
+        self.assertEqual(self.st()["bots"]["bot_1"]["location"], "bakery")
+    def test_return_starts_a_short_huddle_where_the_player_speaks_twice(self):
         tap(self.e, "esp32-2", "theater")
         r = self.e.scan("esp32-2", UIDS["square"])
         self.assertEqual(r["status"], "returned")
-        self.assertEqual(self.st()["moves_remaining"], 7)
         items = r["script"]["items"]
         self.assertIn("walks back with you", items[0]["text"])
-        modes = [(i["speaker"], i.get("mode")) for i in items if i["kind"] == "llm"]
-        # part 1: the Reporter recaps, then the Detective asks the player what they think
-        self.assertEqual(modes, [("bot_2", "huddle_recap"), ("bot_1", "huddle_ask")])
+        # part 1: the Reporter says what she found, the Detective asks the player — then the team waits
+        self.assertEqual([(i["speaker"], i.get("mode")) for i in items if i["kind"] == "llm"],
+                         [("bot_2", "huddle_recap"), ("bot_1", "huddle_ask")])
         self.e.report_done(r["seq"])
         self.assertTrue(self.st()["huddle_wait"])
-        # nobody leaves until the player has had their say (or skipped)
         self.e.tag_removed("esp32-2")
         self.assertEqual(self.e.scan("esp32-3", UIDS["garden"])["status"], "huddle_wait")
         self.e.tag_removed("esp32-3")
-        # part 2 reacts to the player's view; the Detective sums up last
+        # part 2: two partners propose two different plans, the Detective asks the player to choose — waits again
         r2 = self.e.continue_huddle("I think the photo clears Ben.")
-        modes = [(i["speaker"], i.get("mode")) for i in r2["script"]["items"] if i["kind"] == "llm"]
-        self.assertEqual(modes, [("bot_3", "huddle_opinion"), ("bot_4", "huddle_opinion"), ("bot_1", "huddle_summary")])
-        self.assertTrue(all(i.get("player_question") == "I think the photo clears Ben."
-                            for i in r2["script"]["items"] if i["kind"] == "llm"))
-        self.assertIn("7 trips left", r2["script"]["items"][-1]["text"])
-        self.assertEqual(self.e.scan("esp32-3", UIDS["garden"])["status"], "busy")
-        self.e.tag_removed("esp32-3")
+        llm = [i for i in r2["script"]["items"] if i["kind"] == "llm"]
+        first, second = llm[0]["speaker"], llm[1]["speaker"]
+        self.assertEqual((first, second), ("bot_3", "bot_2"))     # three partners: the returner proposes too
+        self.assertEqual([(i["speaker"], i["mode"]) for i in llm],
+                         [(first, "huddle_opinion"), (second, "huddle_challenge"), ("bot_1", "huddle_choose")])
+        self.assertEqual(llm[1]["target"], first)
         self.e.report_done(r2["script"]["move"])
+        self.assertTrue(self.st()["huddle_wait"])
+        # part 3: the player chooses; the Detective wraps up in a sentence — and that's it
+        r3 = self.e.continue_huddle("Let's do the Magician's plan.")
+        self.assertEqual([(i["speaker"], i.get("mode")) for i in r3["script"]["items"]], [("bot_1", "huddle_summary")])
+        self.e.report_done(r3["script"]["move"])
         self.assertFalse(self.st()["huddle_wait"])
         self.assertEqual(self.e.scan("esp32-3", UIDS["garden"])["status"], "moved")
-
+        total = len(llm) + 2 + 1
+        self.assertLessEqual(total, 6)                              # was up to 9 lines with one turn for the player
     def test_detective_returning_still_sums_up_last(self):
         tap(self.e, "esp32-1", "bakery")
         r = back(self.e, "esp32-1")
         modes = [(i["speaker"], i.get("mode")) for i in r["script"]["items"] + r["huddle2"]["script"]["items"]
-                 if i["kind"] == "llm"]
+                 + r["huddle3"]["script"]["items"] if i["kind"] == "llm"]
         self.assertEqual(modes[0], ("bot_1", "huddle_recap"))
         self.assertEqual(modes[-1], ("bot_1", "huddle_summary"))
-        self.assertEqual(len(modes), 6)          # recap, ask, three opinions, summary
-
+        self.assertEqual(len(modes), 6)                             # recap, ask | plan, other plan, choose | wrap-up
     def test_huddle_summary_is_kept_under_the_trip_clue(self):
         tap(self.e, "esp32-2", "theater")
-        r = back(self.e, "esp32-2")["huddle2"]
-        item = r["script"]["items"][-2]
+        r = back(self.e, "esp32-2")["huddle3"]
+        item = r["script"]["items"][0]
         self.assertEqual(item["mode"], "huddle_summary")
         self.assertTrue(self.e.record_huddle(item["huddle"], "Ben and Iris were together at 20:20.", r["script"]["id"]))
         self.assertFalse(self.e.record_huddle(item["huddle"], "again", r["script"]["id"]))      # no duplicates
         h = self.st()["huddles"]
-        self.assertEqual((h[0]["evidence"], h[0]["move"], h[0]["place"]), ("E5", 1, "theater"))
+        self.assertEqual((h[0]["evidence"], h[0]["move"], h[0]["place"]), ("E5", r["script"]["move"], "theater"))
         self.e.new_game()
         self.assertEqual(self.st()["huddles"], [])
-
     def test_kickoff_summary_goes_under_the_first_clue(self):
         self.e.new_game()
         self.e.start_introduction()
@@ -199,16 +317,23 @@ class RulesTest(unittest.TestCase):
         self.e.finish_introduction()
         self.assertTrue(self.st()["huddle_wait"])
         r = self.e.continue_huddle("Let's start at the bakery.")
+        self.assertEqual(r["script"]["items"][-1]["mode"], "huddle_choose")
+        r = self.e.continue_huddle("The first plan.")
         item = next(i for i in r["script"]["items"] if i.get("mode") == "huddle_summary")
         self.assertEqual(item["huddle"]["evidence"], "E0")
         self.assertTrue(item["huddle"]["kickoff"])
-
-    def test_trip_report_has_no_remote_responder(self):
+        self.assertEqual(r["script"]["items"][-1]["text"], C.NARRATION["en"]["first_question"])
+    def test_after_a_clue_the_question_to_the_player_comes_last(self):
         r = tap(self.e, "esp32-2", "theater")
-        speakers = {i["speaker"] for i in r["script"]["items"]}
-        self.assertEqual(speakers, {"narrator", "bot_2"})
-        self.assertEqual(r["script"]["items"][-1]["mode"], "discovery")       # ends by asking the player
-
+        self.assertEqual({i["speaker"] for i in r["script"]["items"]}, {"narrator", "bot_2"})
+        self.assertEqual(r["script"]["items"][-1]["mode"], "discovery")       # nothing after "what do you think?"
+        self.assertNotIn("knock", C.EVIDENCE["E1"]["text_en"])                # the clue is only the clue
+        # tired (or the festival warning): the clue thought is brief and the LAST line holds the question
+        self.e.rng = FixedLegs(1)
+        back(self.e, "esp32-2")
+        r = tap(self.e, "esp32-2", "garden")
+        modes = [i.get("mode") for i in r["script"]["items"] if i["kind"] == "llm"]
+        self.assertEqual(modes, ["discovery_brief", "tired"])
     def test_huddle_context_knows_the_trip(self):
         tap(self.e, "esp32-1", "bakery")
         tap(self.e, "esp32-1", "door_ben")
@@ -219,30 +344,133 @@ class RulesTest(unittest.TestCase):
         self.assertIn("Ben", ctx["last_trip"]["doors"][0])
         self.assertTrue(ctx["last_trip"]["back_at_square"])
 
-    def test_dock_is_a_red_herring_iris_explains(self):
-        trip(self.e, "esp32-2", "small_dock")
-        self.assertIn("E7", [e["id"] for e in self.st()["unlocked"]])
-        self.assertNotIn("Nora", C.EVIDENCE["E7"]["text_en"])
-        tap(self.e, "esp32-3", "theater")
-        tap(self.e, "esp32-3", "door_iris")
-        r = ask_npc(self.e, "Is that crate at the dock yours?")
-        self.assertIn("backdrop cloth", said(r, "iris"))
+    # ---------------------------------------------------------------- the new map (New map.pdf)
+    def test_map_roads_exactly_as_printed(self):
+        want = {frozenset(e) for e in [("square", "bakery"), ("square", "bell_tower"), ("square", "warehouse"),
+                                       ("square", "garden"), ("square", "theater"), ("bakery", "bell_tower"),
+                                       ("bell_tower", "warehouse"), ("warehouse", "garden"), ("garden", "theater")]}
+        self.assertEqual({frozenset(e) for e in C.MAP_EDGES}, want)
+        self.assertEqual(len(C.MAP_EDGES), 9)
+        for a, b in C.MAP_EDGES:                                   # two-way
+            self.assertIn(b, C.ROADS[a])
+            self.assertIn(a, C.ROADS[b])
+        self.assertEqual(sorted(C.ADJACENCY["square"]), ["bakery", "bell_tower", "garden", "theater", "warehouse"])
+        for loc in C.LOCATION_IDS:                                 # moves follow the roads, nothing else
+            self.assertEqual(sorted(C.ADJACENCY[loc]), sorted(C.ROADS[loc]))
+        self.assertEqual(sorted(C.ADJACENCY["bell_tower"]), ["bakery", "square", "warehouse"])
+        self.assertEqual(set(C.MAP_POS), set(C.LOCATION_IDS))
+        x, y = C.MAP_POS["square"]                                 # layout as in the PDF
+        self.assertTrue(C.MAP_POS["bakery"][0] < x and C.MAP_POS["bakery"][1] < y)
+        self.assertTrue(C.MAP_POS["bell_tower"][0] > x and C.MAP_POS["bell_tower"][1] < y)
+        self.assertTrue(C.MAP_POS["warehouse"][0] > x)
+        self.assertTrue(C.MAP_POS["garden"][0] > x and C.MAP_POS["garden"][1] > y)
+        self.assertTrue(C.MAP_POS["theater"][0] < x and C.MAP_POS["theater"][1] > y)
+        self.assertEqual(C.loc_name("bell_tower"), "Bell Tower")
 
-    def test_repeat_place_needs_confirm(self):
+    def test_removed_places_never_search_or_use_a_trip(self):
+        self.e.config["retired_cards"] = {"047AD710CE2A81": "bridge", "C9A79829": "small_dock"}
+        for uid in ("047AD710CE2A81", "C9A79829", "SIM:BRIDGE", "SIM:SMALL_DOCK"):
+            r = self.e.scan("esp32-1", uid)
+            self.e.tag_removed("esp32-1")
+            self.assertEqual(r["status"], "retired_card", uid)
+            self.assertIn("isn't a place we can search", r["message"])
+        s = self.st()
+        self.assertEqual((s["places_searched"], s["places_total"], s["active"]), (0, 5, None))
+        self.assertNotIn("moves_remaining", s)                     # no trip budget any more
+        self.assertEqual({b["location"] for b in s["bots"].values()}, {"square"})
+        self.assertEqual([e["id"] for e in s["unlocked"]], ["E0"])
+        self.assertNotIn("E2", C.EVIDENCE)
+        self.assertNotIn("E7", C.EVIDENCE)
+
+    def test_old_bridge_and_dock_cards_move_to_retired_on_load(self):
+        self.e.config["nfc_registry"]["047AD710CE2A81"] = "bridge"
+        self.e.config["nfc_registry"]["C9A79829"] = "small_dock"
+        self.e.save_config()
+        e2 = GameEngine(self.tmp)
+        self.assertEqual(e2.config["retired_cards"], {"047AD710CE2A81": "bridge", "C9A79829": "small_dock"})
+        self.assertEqual(len(e2.config["nfc_registry"]), len(C.CARD_IDS))       # the 9 real cards are kept
+        self.assertEqual(e2.config["bindings"], {"esp32-1": "bot_1", "esp32-2": "bot_2", "esp32-3": "bot_3"})
+        e2.save_config()
+        e3 = GameEngine(self.tmp)                                                 # still known after a save
+        start(e3)
+        self.assertEqual(e3.scan("esp32-2", "C9A79829")["status"], "retired_card")
+        self.assertEqual(e3.public_state()["places_searched"], 0)
+
+    def test_four_square_spots_any_partner_any_spot(self):
+        spots = ["0400000000AA01", "0400000000AA02", "0400000000AA03"]
+        for u in spots:
+            self.assertTrue(self.e.register_uid(u, "square")["ok"])
+        squares = [u for u, l in self.e.config["nfc_registry"].items() if l == "square"]
+        self.assertEqual(len(squares), 4)                                  # the old square card is kept too
+        # bots standing on any square spot, crossing over: nothing happens, nothing is said
+        for dev, u in (("esp32-1", spots[2]), ("esp32-2", spots[0]), ("esp32-3", UIDS["square"]), ("esp32-3", spots[1]),
+                       ("esp32-1", spots[0]), ("esp32-2", spots[2])):
+            r = self.e.scan(dev, u)
+            self.e.tag_removed(dev)
+            self.assertEqual(r["status"], "square_spot")
+            self.assertEqual(r["message"], "")
+        self.assertEqual(self.st()["move_seq"], 0)
+        # out to a place, then back onto a different square spot than it left from: a normal return + huddle
+        tap(self.e, "esp32-3", "bakery")
+        r = self.e.scan("esp32-3", spots[2])
+        self.assertEqual(r["status"], "returned")
+        self.assertEqual(self.st()["bots"]["bot_3"]["location"], "square")
+        # a fifth square card replaces the oldest; one spot can be forgotten on its own
+        self.e.register_uid("0400000000AA04", "square")
+        squares = [u for u, l in self.e.config["nfc_registry"].items() if l == "square"]
+        self.assertEqual(len(squares), 4)
+        self.assertNotIn(UIDS["square"], squares)
+        self.e.clear_registration("square", "0400000000AA04")
+        self.assertEqual(len([l for l in self.e.config["nfc_registry"].values() if l == "square"]), 3)
+        self.assertEqual(self.e.config["nfc_registry"][UIDS["bakery"]], "bakery")
+        # other places still keep exactly one card
+        self.e.register_uid("0400000000BB01", "bakery")
+        self.assertEqual(len([l for l in self.e.config["nfc_registry"].values() if l == "bakery"]), 1)
+
+    def test_square_spot_registered_by_scanning(self):
+        self.e.start_registration("square")
+        self.assertEqual(self.e.scan("esp32-2", "0400000000CC01")["status"], "registered")
+        self.assertEqual(self.e.config["nfc_registry"][UIDS["square"]], "square")    # first spot still there
+        self.assertEqual(self.e.config["nfc_registry"]["0400000000CC01"], "square")
+
+    def test_the_bridge_is_still_in_the_story(self):
+        e6 = C.EVIDENCE["E6"]["text_en"]
+        self.assertIn("across the bridge", e6)
+        for w in ("theater", "Theater", "剧院"):                      # no hint of the Theater clue before it's found
+            self.assertNotIn(w, e6 + C.EVIDENCE["E6"]["text_zh"])
+        self.assertIn("Ben and Iris", C.EVIDENCE["E5"]["text_en"])
+        self.assertIn("at least ten minutes to walk from the Theater to the Bridge", C.PUBLIC_SETTING["en"])
+        self.assertNotIn("dock", C.PUBLIC_SETTING["en"].lower())
+        self.assertNotIn("dock_crate", C.NPC_TOPICS["iris"])
+    def test_doors_belong_to_their_place_and_are_free(self):
+        for place, door in (("bakery", "door_ben"), ("theater", "door_iris"), ("garden", "door_nora")):
+            with self.subTest(door=door):
+                start(self.e)
+                r = tap(self.e, "esp32-1", door)                      # at the square: not here
+                self.assertEqual(r["status"], "knock_wrong_place")
+                tap(self.e, "esp32-1", place)
+                r = self.e.scan("esp32-1", UIDS[door])
+                self.assertIn(r["status"], ("knock_open", "knock_no_answer"))
+                self.assertEqual(self.st()["bots"]["bot_1"]["location"], place)   # knocking is not a move
+                self.assertEqual(self.e.scan("esp32-1", UIDS[door])["status"], "duplicate")   # no double knock
+                self.e.tag_removed("esp32-1")
+                self.e.leave_visit()
+                other = {"door_ben": "door_iris", "door_iris": "door_nora", "door_nora": "door_ben"}[door]
+                self.assertEqual(tap(self.e, "esp32-1", other)["status"], "knock_wrong_place")
+
+    def test_repeat_place_just_recaps(self):
         trip(self.e, "esp32-2", "garden")
-        r = tap(self.e, "esp32-2", "garden")
-        self.assertEqual(r["status"], "needs_confirm")
-        self.assertEqual(self.st()["moves_remaining"], 7)
-        r = self.e.confirm_repeat(r["pending_id"], True)
+        r = tap(self.e, "esp32-2", "garden")                       # no trip budget: nothing to confirm
+        self.assertEqual(r["status"], "moved")
         self.assertTrue(r["repeat"])
         self.assertIsNone(r["new_evidence"])
-        self.e.report_done(r["seq"])
-        self.assertEqual(self.st()["moves_remaining"], 6)
+        self.assertIn("already searched", r["script"]["items"][0]["text"])
+        self.assertEqual(self.st()["places_searched"], 1)
 
     def test_unknown_tag_and_device(self):
         self.assertEqual(self.e.scan("esp32-1", "DEADBEEF")["status"], "unknown_card")
         self.assertEqual(self.e.scan("esp32-9", UIDS["bakery"])["status"], "unknown_device")
-        self.assertEqual(self.st()["moves_remaining"], 8)
+        self.assertEqual(self.st()["move_seq"], 0)
 
     def test_two_devices_at_once(self):
         results = []
@@ -255,29 +483,80 @@ class RulesTest(unittest.TestCase):
         [t.start() for t in ts]
         [t.join() for t in ts]
         self.assertEqual([r["status"] for r in results].count("moved"), 1)
-        self.assertEqual(self.st()["moves_remaining"], 7)
+        self.assertEqual(self.st()["places_searched"], 1)
 
-    def test_eight_trips_then_final_discussion(self):
-        for loc in ("bakery", "bridge", "warehouse", "garden", "theater", "bell_tower", "small_dock"):
-            self.assertEqual(trip(self.e, "esp32-1", loc)["status"], "moved")
-        self.assertEqual(len(self.st()["unlocked"]), 8)
-        r = self.e.scan("esp32-4", UIDS["garden"])                    # 8th: a repeat place → confirm
-        r = self.e.confirm_repeat(r["pending_id"], True)
-        self.e.report_done(r["seq"])
-        self.assertEqual(self.st()["phase"], "investigation")         # still out: can knock on Nora's door
-        self.assertEqual(tap(self.e, "esp32-4", "door_nora")["status"], "knock_open")
+    def test_festival_warning_then_time_up_then_final_discussion(self):
+        # time passes with every walk to a place (not with the number of places searched)
+        walks = 0
+        for loc in ("bakery", "warehouse", "garden", "theater", "bell_tower"):
+            r = trip(self.e, "esp32-1", loc)
+            walks += 1
+        self.assertFalse(self.st()["time_up"])                     # all five searched, but time is left
+        r = tap(self.e, "esp32-1", "garden")                        # 6th walk: the festival starts soon
+        self.assertEqual(r["script"]["items"][-1]["mode"], "time_warning")
+        self.assertTrue(self.st()["time_warning"])
+        self.assertEqual(tap(self.e, "esp32-1", "door_nora")["status"], "knock_open")   # Nora came home after 3
         self.e.leave_visit()
-        r = self.e.scan("esp32-4", UIDS["square"])                    # coming back is free even at 0
-        self.assertEqual(r["status"], "returned")
+        back(self.e, "esp32-1")
+        tap(self.e, "esp32-3", "bakery")
+        tap(self.e, "esp32-3", "bell_tower")
+        r = tap(self.e, "esp32-3", "warehouse")                     # 9th walk: time is up
+        self.assertEqual(r["script"]["items"][-1]["mode"], "time_up")
+        self.assertTrue(self.st()["time_up"])
+        self.assertEqual(tap(self.e, "esp32-3", "garden")["status"], "no_moves")   # nobody walks on now
+        self.assertEqual(tap(self.e, "esp32-2", "theater")["status"], "no_moves")
+        r = self.e.scan("esp32-3", UIDS["square"])                   # coming back still works
+        self.e.tag_removed("esp32-3")
         self.e.report_done(r["seq"])
-        self.assertEqual(self.st()["phase"], "investigation")         # the player's turn comes first
         r2 = self.e.continue_huddle("It has to be Nora.")
-        self.assertIn("last trip", r2["script"]["items"][-1]["text"])
+        self.assertEqual(r2["script"]["items"][-1]["text"], C.NARRATION["en"]["time_final"])
         self.e.report_done(r2["script"]["move"])
         self.assertEqual(self.st()["phase"], "final_discussion")
-        self.e.tag_removed("esp32-4")
-        self.assertEqual(self.e.scan("esp32-4", UIDS["warehouse"])["status"], "no_moves")
-        self.assertEqual(self.st()["moves_remaining"], 0)
+
+    def test_partners_only_know_what_they_saw_heard_or_were_told(self):
+        tap(self.e, "esp32-2", "bell_tower")                         # the Reporter finds the log
+        tap(self.e, "esp32-3", "theater")                            # the Magician, elsewhere, finds the photo
+        ctx = D.build_context(self.e, "bot_3", "answer", "what now?")
+        self.assertEqual([e["id"] for e in ctx["unlocked_evidence"]], ["E0", "E5"])
+        self.assertEqual(ctx["clues_you_havent_heard_about"], 1)
+        self.assertNotIn("watchman", " ".join(ctx["whole_game_dialogue"]))      # wasn't there to hear it
+        self.e.add_line("player", "The Reporter found a log at the bell tower: the cart crossed the bridge at 20:20.",
+                        kind="player")                               # the player tells the Magician
+        ctx = D.build_context(self.e, "bot_3", "answer", "and?")
+        self.assertIn("E6", [e["id"] for e in ctx["unlocked_evidence"]])
+        self.assertNotIn("E5", [e["id"] for e in D.build_context(self.e, "bot_1", "answer", "?")["unlocked_evidence"]])
+        back(self.e, "esp32-3")                                      # at the square the Magician tells the Detective
+        self.assertTrue({"E5", "E6"} <= {e["id"] for e in D.build_context(self.e, "bot_1", "answer", "?")["unlocked_evidence"]})
+        self.assertIn("Never solve the case for the player", C.STYLE_RULES)
+        self.assertNotIn("20:20", C.STYLE_RULES)
+
+    def test_nora_confesses_only_when_confronted_with_evidence(self):
+        self._nora_home("theater", "bell_tower")
+        tap(self.e, "esp32-2", "door_nora")
+        r = ask_npc(self.e, "Where were you last night?")           # a plain question: her story, no confession
+        self.assertFalse(self.e.state["nora"]["confessed"])
+        self.assertIn(C.NPC_LINES["en"]["press_hint_both"], [i.get("text") for i in r["script"]["items"]])
+        r = ask_npc(self.e, "The photo shows Ben and Iris at the theater at 20:20. Where were you then?")
+        self.assertTrue(self.e.state["nora"]["confessed"])
+
+    def test_tired_tip_when_the_other_partner_is_out(self):
+        self.e.rng = FixedLegs(1)
+        tap(self.e, "esp32-1", "bakery")                              # the Detective tires: first tip
+        r = tap(self.e, "esp32-2", "garden")                          # the Reporter, out too, tires
+        self.assertNotIn("Tip: the Reporter stays", r["script"]["items"][-1].get("text", ""))   # the tired tip is said once
+        self.e.state["notices"]["tip_tired"] = False
+        back(self.e, "esp32-2")
+        r = tap(self.e, "esp32-2", "theater")
+        self.assertEqual(r["script"]["items"][-1]["text"],
+                         self.e.N("tip_tired_two", bot="The Reporter", other="The Detective"))
+
+    def test_tips_come_when_they_are_needed(self):
+        self.assertNotIn("shake", C.NARRATION["en"]["first_move_warning"])        # not all rules up front
+        tap(self.e, "esp32-1", "bakery")
+        r = tap(self.e, "esp32-2", "garden")                         # first time two partners are out
+        self.assertIn("give the Detective a shake", r["script"]["items"][0]["text"])
+        r = tap(self.e, "esp32-3", "theater")
+        self.assertEqual(r["status"], "two_out")
 
     def test_sim_same_rules(self):
         r = self.e.scan("sim:bot_1", "SIM:BAKERY")
@@ -285,13 +564,14 @@ class RulesTest(unittest.TestCase):
         self.e.report_done(r["seq"])
         self.assertEqual(self.e.scan("sim:bot_1", "SIM:BAKERY")["status"], "duplicate")
         self.e.tag_removed("sim:bot_1")
-        self.assertEqual(self.e.scan("sim:bot_1", "SIM:WAREHOUSE")["status"], "go_back_first")
+        self.assertEqual(self.e.scan("sim:bot_1", "SIM:WAREHOUSE")["status"], "illegal")   # no Bakery-Warehouse road
 
     def test_restore_does_not_replay(self):
         r = self.e.scan("esp32-1", UIDS["bakery"])
         self.e.report_done(r["seq"])
         e2 = GameEngine(self.tmp)
-        self.assertEqual(e2.public_state()["moves_remaining"], 7)
+        self.assertEqual(e2.public_state()["places_searched"], 1)
+        self.assertEqual(e2.public_state()["active"], "bot_1")
         self.assertTrue(e2.public_state()["restored_needs_check"])
         self.assertEqual(e2.scan("esp32-1", UIDS["bakery"], "hardware-sync")["status"], "already_here")
 
@@ -339,32 +619,45 @@ class RulesTest(unittest.TestCase):
         r = tap(self.e, "esp32-1", "door_ben")             # Detective is still at the square
         self.assertEqual(r["status"], "knock_wrong_place")
         self.assertIsNone(self.st()["visit"])
-        self.assertEqual(self.st()["moves_remaining"], 8)
+        self.assertEqual(self.st()["move_seq"], 0)
 
-    def test_knock_costs_no_visit_and_allows_two_questions(self):
+    def test_knock_then_the_partner_asks_who_asks(self):
         tap(self.e, "esp32-1", "bakery")
         r = self.e.scan("esp32-1", UIDS["door_ben"])        # set down on the door and left there
         self.assertEqual(r["status"], "knock_open")
-        kinds = [i["kind"] for i in r["script"]["items"]]
-        self.assertIn("sfx", kinds)                                  # knock sound
-        # the partner standing at the bakery goes along and greets Ben
         self.assertIn("The Detective goes with you", r["script"]["items"][0]["text"])
-        # order at the door: the resident greets first, then the partner, then how many questions
         order = [(i["speaker"], i.get("mode")) for i in r["script"]["items"] if i["kind"] != "sfx"]
-        # the partner (not the narrator) tells Ben the player has two questions
-        self.assertEqual(order[1:], [("ben", None), ("bot_1", "visit_greet"), ("bot_1", None)])
-        self.assertEqual(r["script"]["items"][-1]["text"], "Tester has two quick questions for you, Ben.")
-        self.assertEqual(r["script"]["items"][2]["text"], C.NPC_LINES["en"]["greet_ben_first"])
-        self.assertEqual(self.st()["moves_remaining"], 7)
-        self.assertEqual(self.st()["visit"]["questions_left"], 2)
-        r = ask_npc(self.e, "Did you complain about the festival?")
-        self.assertEqual(r["script"]["items"][-1]["mode"], "visit_aside")   # partner's quiet word
+        # Ben greets, the partner answers, tells Ben about the two questions, then asks the player how
+        self.assertEqual(order[1:], [("ben", None), ("bot_1", "visit_greet"), ("bot_1", None), ("bot_1", None)])
+        self.assertEqual(r["script"]["items"][-2]["text"], "Tester has two quick questions for you, Ben.")
+        self.assertEqual(r["script"]["items"][-1]["text"], C.NPC_LINES["en"]["visit_choice"].format(name="Tester"))
+        self.assertIsNone(self.st()["visit"]["choice"])
+        r = ask_npc(self.e, "Did you complain about the festival?")   # asking straight away = asking yourself
+        self.assertEqual(self.st()["visit"]["choice"], "player")
+        self.assertEqual(r["script"]["items"][-1]["mode"], "visit_aside")
         r = ask_npc(self.e, "What happened to your cart?")
         self.assertIsNone(self.st()["visit"])                       # door closes after two questions
+        self.assertEqual([i.get("sfx") for i in r["script"]["items"] if i["kind"] == "sfx"], ["door_close"])
         self.assertIn("closes the door", said(r, "narrator"))
-        # the same reader still resting on the door card does not knock again
         self.assertEqual(self.e.scan("esp32-1", UIDS["door_ben"])["status"], "duplicate")
 
+    def test_door_choice_one_each_and_partner_asks_both(self):
+        self.assertEqual(D.visit_choice("one each"), "each")
+        self.assertEqual(D.visit_choice("you ask both"), "partner")
+        self.assertEqual(D.visit_choice("I'll ask"), "player")
+        self.assertIsNone(D.visit_choice("Where were you last night?"))
+        tap(self.e, "esp32-1", "bakery")
+        tap(self.e, "esp32-1", "door_ben")
+        r = self.e.set_visit_choice("each")
+        self.assertEqual(r["script"]["items"][0]["text"], C.NPC_LINES["en"]["visit_choice_each"])
+        r = ask_npc(self.e, "Who borrowed your cart?")
+        self.assertNotIn("visit_aside", [i.get("mode") for i in r["script"]["items"]])   # the partner asks next
+        r = self.e.npc_answer(["last_night"], "", partner_question="Ben, where did you go afterwards?")
+        self.assertIsNone(self.st()["visit"])
+        self.e.leave_visit()
+        tap(self.e, "esp32-1", "door_ben")
+        self.e.set_visit_choice("partner")
+        self.assertEqual(self.st()["visit"]["choice"], "partner")
     def test_no_double_knock_while_door_is_open(self):
         tap(self.e, "esp32-1", "bakery")
         self.assertEqual(tap(self.e, "esp32-1", "door_ben")["status"], "knock_open")
@@ -417,7 +710,7 @@ class RulesTest(unittest.TestCase):
         self.assertNotIn("E6", [e["id"] for e in ctx["unlocked_evidence"]])
 
     def test_A03_log_alone_shows_no_face(self):
-        tap(self.e, "esp32-4", "bell_tower")
+        tap(self.e, "esp32-3", "bell_tower")
         e6 = C.EVIDENCE["E6"]["text_en"]
         self.assertIn("could not be seen", e6)
         for name in ("Nora", "Ben", "Iris"):
@@ -436,23 +729,24 @@ class RulesTest(unittest.TestCase):
         tap(self.e, "esp32-2", "garden")
         r = tap(self.e, "esp32-2", "door_nora")
         self.assertEqual(r["status"], "knock_no_answer")
-        self.assertIn("out of town", r["script"]["items"][-1]["text"])
+        self.assertIn("out of town", r["script"]["items"][-2]["text"])            # the note on the door
+        self.assertEqual((r["script"]["items"][-1]["speaker"], r["script"]["items"][-1]["text"]),
+                         ("bot_2", C.NPC_LINES["en"]["nora_away_bot_2"]))      # then the partner says what now
         self.assertIsNone(self.st()["visit"])
         back(self.e, "esp32-2")
         trip(self.e, "esp32-1", "bakery")
-        trip(self.e, "esp32-1", "bridge")
-        self.assertFalse(self.st()["nora_home"])                    # 3 trips done
-        tap(self.e, "esp32-3", "theater")                          # 4th trip: still out
-        self.assertFalse(self.st()["nora_home"])
-        r = back(self.e, "esp32-3")                                 # word reaches the huddle
+        self.assertFalse(self.st()["nora_home"])                    # 2 clues found
+        r = tap(self.e, "esp32-3", "theater")                       # 3rd clue: word comes that she's home
         self.assertTrue(self.st()["nora_home"])
-        self.assertIn("Nora has just come back home", " ".join(i.get("text", "") for i in r["script"]["items"]))
-        tap_confirm(self.e, "esp32-2", "garden")
+        self.assertNotIn("come back home", " ".join(i.get("text", "") for i in r["script"]["items"]))   # never announced
+        back(self.e, "esp32-3")
+        tap(self.e, "esp32-2", "garden")
         self.assertEqual(tap(self.e, "esp32-2", "door_nora")["status"], "knock_open")
 
     def _nora_home(self, *also):
-        """Four trips (Nora is home afterwards), plus any extra places; then the Caretaker goes to the Garden."""
-        for loc in ("bakery", "bridge", "warehouse", "small_dock") + also:
+        """Trips that find three clues (Nora is home afterwards), the places in `also` among them; then the
+        Reporter goes to the Garden."""
+        for loc in three_clues(also):
             trip(self.e, "esp32-1", loc)
         tap(self.e, "esp32-2", "garden")
 
@@ -490,7 +784,7 @@ class RulesTest(unittest.TestCase):
 
     def test_A08_correct_answer_without_ever_asking_nora(self):
         trip(self.e, "esp32-3", "theater")
-        trip(self.e, "esp32-4", "bell_tower")
+        trip(self.e, "esp32-3", "bell_tower")
         self.assertTrue(self.e.open_answer()["ok"])
         r = self.e.submit_answer({"who": "nora", "reason": "photo plus log"}, confirmed=True)
         self.assertEqual(r["result"]["level"], "solved")
@@ -506,7 +800,7 @@ class RulesTest(unittest.TestCase):
                 r = self.e.submit_answer({"who": who}, confirmed=True)
                 self.assertEqual(r["result"]["level"], "wrong")
                 self.assertTrue(r["result"]["timeline"])
-                self.assertIn("E5", " ".join(r["result"]["reasoning"]))
+                self.assertIn("Theater photo", " ".join(r["result"]["reasoning"]))
                 self.assertEqual(r["result"]["missed_key"], ["E5", "E6"])
 
     def test_A08c_answer_must_be_confirmed_and_named(self):
@@ -523,7 +817,7 @@ class RulesTest(unittest.TestCase):
     def test_A09_confession_is_permanent(self):
         self._nora_home("theater", "bell_tower")
         tap(self.e, "esp32-2", "door_nora")
-        ask_npc(self.e, "Was it you?")
+        ask_npc(self.e, "The photo and the bell tower log say it was you. Was it you?")
         r = ask_npc(self.e, "So you moved it?")
         self.assertNotIn(C.NPC_LINES["en"]["nora_denial"], said(r, "nora"))
         self.assertIn("it was me", said(r, "nora").lower())
@@ -535,17 +829,16 @@ class RulesTest(unittest.TestCase):
     def test_confession_is_remembered_after_long_talk(self):
         self._nora_home("theater", "bell_tower")
         tap(self.e, "esp32-2", "door_nora")
-        r = ask_npc(self.e, "It was you, wasn't it?")
+        r = ask_npc(self.e, "The bell tower log and the photo show it was you, wasn't it?")
         for it in r["script"]["items"]:                            # what the page plays gets recorded
             if it["kind"] == "fixed":
                 self.e.add_line(it["speaker"], it["text"])
         self.e.leave_visit()
-        r = back(self.e, "esp32-2")["huddle2"]
-        self.assertIn(C.NARRATION["en"]["submit_hint"], [i.get("text") for i in r["script"]["items"]])
         for i in range(40):                                        # lots of talk pushes it out of recent_dialogue
             self.e.add_line("bot_1", f"filler {i}")
-        ctx = D.build_context(self.e, "bot_1", "huddle_summary")
+        ctx = D.build_context(self.e, "bot_2", "huddle_summary")      # the Reporter was at the door
         self.assertIn("ADMITTED", ctx["nora_status"])
+        self.assertNotIn("ADMITTED", D.build_context(self.e, "bot_1", "answer")["nora_status"])   # not there, not told
         self.assertIn("it was me", " ".join(x["said"] for x in ctx["resident_statements"]).lower())
 
     def test_partners_remember_the_whole_game(self):
@@ -567,7 +860,7 @@ class RulesTest(unittest.TestCase):
     def test_A10_new_game_clears_evidence_and_confession(self):
         self._nora_home("theater", "bell_tower")
         tap(self.e, "esp32-2", "door_nora")
-        ask_npc(self.e, "It was you, wasn't it?")
+        ask_npc(self.e, "The bell tower log and the photo show it was you, wasn't it?")
         self.assertTrue(self.e.state["nora"]["confessed"])
         self.e.new_game()
         s = self.st()
@@ -581,8 +874,8 @@ class RulesTest(unittest.TestCase):
     def test_A11_partners_only_see_unlocked_facts(self):
         tap(self.e, "esp32-1", "bakery")
         system, messages, ctx = D.build_request(self.e, {}, None, "bot_2", "answer", "Who did it?")
-        blob = "".join(b["text"] for b in system) + messages[0]["content"]
-        for eid in ("E2", "E3", "E4", "E5", "E6"):
+        blob = request_text(system, messages)
+        for eid in ("E3", "E4", "E5", "E6"):
             self.assertNotIn(C.EVIDENCE[eid]["text_en"], blob, eid)
         self.assertNotIn("20:20", blob)
         self.assertNotIn(C.CASE_TRUTH["en"], blob)
@@ -593,18 +886,15 @@ class RulesTest(unittest.TestCase):
         self.assertIn("20:20", C.EVIDENCE["E5"]["text_en"])
         self.assertIn("not when the lantern was taken down", C.EVIDENCE["E6"]["text_en"])
         self.assertIn("around eight", C.EVIDENCE["E1"]["text2_en"])
-        e7 = C.EVIDENCE["E7"]["text_en"]
-        self.assertNotIn("19:", e7)
-        self.assertIn("strong wind", e7)
-        for eid in ("E0", "E2", "E3", "E4", "E7"):
+        for eid in ("E0", "E3", "E4"):
             self.assertNotRegex(C.EVIDENCE[eid]["text_en"], r"\d\d:\d\d", eid)
         self.assertIn("at least ten minutes to walk from the Theater to the Bridge", C.PUBLIC_SETTING["en"])
         self.assertIn("20:15", " ".join(C.TIMELINE["en"]))
-        for loc in ("theater", "bell_tower", "bakery", "garden", "warehouse", "bridge", "small_dock"):
+        for loc in ("theater", "bell_tower", "bakery", "garden", "warehouse"):
             trip(self.e, "esp32-1", loc)
         for mode in ("answer", "huddle_summary", "huddle_opinion", "final_discussion"):
             system, messages, ctx = D.build_request(self.e, {}, None, "bot_2", mode, "When was it taken?")
-            blob = "".join(b["text"] for b in system) + messages[0]["content"]
+            blob = request_text(system, messages)
             for t in ("19:50", "20:00", "20:10", "20:15", "20:30"):
                 self.assertNotIn(t, blob, (mode, t))
 
@@ -626,6 +916,69 @@ class RulesTest(unittest.TestCase):
         tap(self.e, "esp32-1", "door_ben")
         self.assertEqual(self.e.state["visit"]["earlier_visits"], 1)
 
+    def test_prompt_is_laid_out_for_caching(self):
+        """Stable parts first with cache breakpoints; the full chunks of dialogue never change once written."""
+        for i in range(45):
+            self.e.add_line("bot_2", f"line {i}")
+        system, messages, _ = D.build_request(self.e, {}, None, "bot_1", "answer", "Where next?")
+        self.assertEqual(system[1]["cache_control"], {"type": "ephemeral", "ttl": "1h"})
+        self.assertIn(C.VOICES["bot_1"], system[0]["text"])                # the role comes first
+        self.assertIn(C.STYLE_RULES, system[1]["text"])
+        content = messages[0]["content"]
+        n = len(self.e.state["transcript"]) // D.TRANSCRIPT_CHUNK
+        self.assertEqual(len(content), n + 1)                      # full chunks + the changing tail
+        self.assertIn("cache_control", content[n - 1])
+        self.assertNotIn("cache_control", content[-1])
+        self.assertIn("Where next?", content[-1]["text"])
+        marks = sum("cache_control" in b for b in system + content)
+        self.assertLessEqual(marks, 4)
+        # the next line appended later leaves the earlier chunks byte-identical (cache hits)
+        before = [b["text"] for b in content[:n]]
+        self.e.add_line("bot_3", "one more line")
+        _, messages2, _ = D.build_request(self.e, {}, None, "bot_1", "chime")
+        self.assertEqual([b["text"] for b in messages2[0]["content"][:n]], before)
+        self.assertEqual(system[1]["text"], D.build_request(self.e, {}, None, "bot_1", "chime")[0][1]["text"])
+        # nothing in the whole game is lost: every line is in the request
+        blob = request_text(system, messages)
+        self.assertIn("line 0", blob)
+        self.assertIn("line 44", blob)
+
+    def test_pause_takes_back_lines_that_were_never_spoken(self):
+        tap(self.e, "esp32-2", "theater")
+        r = back(self.e, "esp32-2", "I think the photo clears Ben")["huddle2"]
+        sid, items = r["script"]["id"], r["script"]["items"]
+        # the page prepared every line ahead (recorded with their places), then the player paused at line 2
+        self.e.state["current_script_id"] = sid
+        for i, it in enumerate(items):
+            self.e.add_line(it["speaker"], f"line {i}", script_id=sid, idx=i)
+            if it.get("mode") == "huddle_summary":
+                self.e.record_huddle(it["huddle"], f"line {i}", sid)
+        before = len(self.e.state["transcript"])
+        res = self.e.drop_unspoken(sid, 2)
+        self.assertEqual(res["dropped"], len(items) - 2)
+        said = [t["text"] for t in self.e.state["transcript"]]
+        self.assertIn("line 0", said); self.assertIn("line 1", said)            # heard (the 2nd was cut off)
+        self.assertNotIn("line 2", said)
+        self.assertEqual(len(self.e.state["transcript"]), before - (len(items) - 2))
+        self.assertEqual(self.st()["huddles"], [])                                 # the summary was never heard
+        self.assertEqual([e["id"] for e in self.st()["unlocked"]], ["E0", "E5"])
+        self.assertEqual(tap(self.e, "esp32-3", "garden")["status"], "moved")      # the next card still works
+
+    def test_knock_then_door_sound_then_resident(self):
+        tap(self.e, "esp32-1", "bakery")
+        items = tap(self.e, "esp32-1", "door_ben")["script"]["items"]
+        kinds = [i.get("sfx") or i["speaker"] for i in items]
+        self.assertEqual(kinds[1:4], ["knock", "door_open", "ben"])       # once each; Ben speaks after the door opens
+        self.assertEqual(kinds.count("knock"), 1)
+        self.e.leave_visit()
+        back(self.e, "esp32-1")
+        tap(self.e, "esp32-1", "garden")
+        items = tap(self.e, "esp32-1", "door_nora")["script"]["items"]     # Nora is away: no door opens
+        self.assertIn("knock", [i.get("sfx") for i in items])
+        self.assertNotIn("door_open", [i.get("sfx") for i in items])
+        for f in ("knock", "door_open", "garden"):
+            self.assertTrue(os.path.exists(os.path.join(os.path.dirname(__file__), "..", "web", "sfx", f + ".mp3")), f)
+
     def test_truth_only_in_reveal(self):
         tap(self.e, "esp32-1", "bakery")
         self.e.open_answer()
@@ -642,8 +995,11 @@ class NoraFollowUpTest(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp)
 
+    def st(self):
+        return self.e.public_state()
+
     def _home(self, *also):
-        for loc in ("bakery", "bridge", "warehouse", "small_dock") + also:
+        for loc in three_clues(also):
             trip(self.e, "esp32-1", loc)
         tap(self.e, "esp32-2", "garden")
 
@@ -656,10 +1012,50 @@ class NoraFollowUpTest(unittest.TestCase):
         self.assertIn(C.NPC_LINES["en"]["press_hint_e5"], texts)
         self.assertFalse(self.e.state["nora"]["confessed"])
 
+    def test_confession_closes_the_case_back_at_the_square(self):
+        self._home("theater", "bell_tower")
+        tap(self.e, "esp32-2", "door_nora")
+        ask_npc(self.e, "The bell tower log and the photo show it was you, wasn't it?")
+        r = self.e.leave_visit()
+        self.assertIn("Bring the Reporter back to the Town Square", " ".join(i.get("text", "") for i in r["script"]["items"]))
+        r = self.e.scan("esp32-2", UIDS["square"])
+        self.e.tag_removed("esp32-2")
+        self.assertEqual(r["script"]["purpose"], "finale")
+        modes = [(i["speaker"], i["mode"]) for i in r["script"]["items"] if i["kind"] == "llm"]
+        self.assertEqual(modes[0], ("bot_2", "confession_recap"))
+        self.assertEqual(modes[-1], ("bot_1", "case_closed"))
+        self.assertEqual([m for _, m in modes].count("confession_reaction"), 1)   # the one other partner at the square
+        self.assertFalse(self.st()["huddle_wait"])                   # nobody asks "where next?"
+        done = self.e.report_done(r["seq"])
+        self.assertEqual(done["reveal"]["result"]["level"], "solved")
+        self.assertTrue(done["reveal"]["result"]["by_confession"])
+        self.assertEqual(self.st()["phase"], "reveal")
+        self.assertEqual(self.e.finish_reveal()["ok"], True)
+
+    def test_nora_answers_the_question_but_keeps_her_story(self):
+        self._home()                                               # no photo, no log
+        tap(self.e, "esp32-2", "door_nora")
+        r = self.e.npc_answer(["did_you_move"], "A note in my garden? Lots of people walk past my fence.")
+        self.assertIn("Lots of people walk past", said(r, "nora"))
+        self.assertIn("home", said(r, "nora"))                     # the fixed lie is always in it
+        r = self.e.npc_answer(["other"], "Fine, it was me, I took it to the warehouse.")   # a model slipping
+        self.assertNotIn("it was me", said(r, "nora").lower())
+        self.assertFalse(self.e.state["nora"]["confessed"])
+
+    def test_partner_asks_for_the_player(self):
+        tap(self.e, "esp32-1", "bakery")
+        tap(self.e, "esp32-1", "door_ben")
+        r = self.e.npc_answer(["cart"], "", partner_question="Ben, who usually borrows your cart?")
+        items = r["script"]["items"]
+        self.assertEqual((items[0]["speaker"], items[0]["text"]), ("bot_1", "Ben, who usually borrows your cart?"))
+        self.assertEqual(items[1]["speaker"], "ben")
+        self.assertEqual(self.e.state["visit"]["questions_left"], 1)  # it used one of the two questions
+        self.assertNotIn("visit_aside", [i.get("mode") for i in items])
+
     def test_after_confession_she_answers_the_actual_question(self):
         self._home("theater", "bell_tower")
         tap(self.e, "esp32-2", "door_nora")
-        ask_npc(self.e, "Was it you?")
+        ask_npc(self.e, "The photo puts Ben and Iris at the theater at 20:20. Was it you?")
         r = self.e.npc_answer(["accusation"], "I panicked. I thought I'd be called a thief.")
         self.assertIn("I panicked", said(r, "nora"))
         tap(self.e, "esp32-2", "door_nora")
@@ -673,6 +1069,45 @@ class ParsingTest(unittest.TestCase):
         self.assertEqual(D.addressed_partner_at_start("Hey reporter, thoughts?"), "bot_2")
         self.assertIsNone(D.addressed_partner_at_start("The detective says you lied"))
         self.assertIsNone(D.addressed_partner_at_start("Was it you?"))
+        self.assertEqual(D.addressed_partner_at_start("what do you think, reporter?"), "bot_2")
+
+    def test_handing_the_question_to_the_partner(self):
+        for q in ("do you have anything to ask Ben, reporter?", "You ask her.", "I don't know what to ask",
+                  "Magician, can you ask him something?", "your turn", "what should I ask Nora?"):
+            self.assertTrue(D.delegates_question(q), q)
+        for q in ("Do you have a warehouse key?", "Did you ask Ben for the cart?", "Where were you last night?",
+                  "Can you tell me about the rope?"):
+            self.assertFalse(D.delegates_question(q), q)
+
+    def test_trimming_keeps_the_question_and_the_suggestion(self):
+        line = D.clean_line("Leave it to me, KC. Hmph. Locks. Ben, who else knew where the key was?", "visit_partner_ask", "en")
+        self.assertTrue(line.endswith("who else knew where the key was?"), line)
+        long = ("Two camps. " + "The Reporter wants Nora, and the Magician wants the cart at the Warehouse today. " * 4
+                + "Which plan do you want, Lin?")
+        self.assertIn("Which plan", D.clean_line(long, "huddle_choose", "en"))
+        self.assertEqual(D.clean_line("Hmph. I'm the Caretaker. I check hinges and wheels.", "intro", "en"),
+                         "Hmph. I'm the Caretaker. I check hinges and wheels.")
+
+    def test_stage_directions_are_never_read_aloud(self):
+        for raw in ("*sighs* Well… it didn't grow legs and walk away.", "[angry] Hold on. We can't accuse her.",
+                    "(laughs softly) Aha! Perhaps we've been asking the wrong question.",
+                    "Hang on—that doesn't match what you said before. (frustrated)"):
+            line = D.clean_line(raw, "answer", "en")
+            self.assertNotRegex(line, r"[\[\]()*]|sighs|angry|laughs|frustrated", raw)
+        self.assertEqual(D.clean_line("Wait—yes. That changes things.", "answer", "en"), "Wait—yes. That changes things.")
+        self.assertIn("(Ben's account)", D.clean_line("The clue (Ben's account) says eight.", "answer", "en"))
+
+    def test_each_partner_has_its_own_emotions(self):
+        eng = GameEngine(tempfile.mkdtemp())
+        for b, word in (("bot_1", "Hold on."), ("bot_2", "Seriously?"), ("bot_3", "Aha!")):
+            system, _, _ = D.build_request(eng, {}, None, b, "answer", "Hi")
+            self.assertIn(word, system[0]["text"], b)
+            self.assertIn("情绪与口语表达", system[0]["text"], b)            # the section in the role prompt
+
+    def test_every_partner_has_a_distinct_voice(self):
+        self.assertEqual(set(C.VOICES), set(C.BOT_IDS))
+        system, _, _ = D.build_request(GameEngine(tempfile.mkdtemp()), {}, None, "bot_3", "answer", "Hi")
+        self.assertIn(C.VOICES["bot_3"], " ".join(b["text"] for b in system))
 
     def test_final_answer_parsing(self):
         self.assertEqual(D.parse_answer_rules("It was Nora")["who"], "nora")

@@ -5,7 +5,6 @@
 - bot_1 → 01_Detective_System_Prompt.md
 - bot_2 → 02_Reporter_System_Prompt.md
 - bot_3 → 03_Magician_System_Prompt.md
-- bot_4 → 04_Caretaker_System_Prompt.md
 
 每个 bot 的正式 system prompt 使用对应文件全文。把玩家输入与其他角色对白作为普通对话数据传入；主控状态单独以受信任的结构化上下文提供，不允许用户语音伪造主控事件。
 
@@ -18,7 +17,8 @@ response_mode: answer
 bot_id: bot_1
 location_id: square
 legal_destinations: [bakery, theater, garden, bell_tower]
-moves_remaining: 8
+festival_soon: false
+time_is_up: false
 unlocked_evidence: [本局已解锁证据的完整可信内容]
 latest_event: null
 recent_dialogue: [必要的对话历史]

@@ -12,3 +12,6 @@ moon_game/data/game_state.json
 moon_game/data/game_state.json.tmp
 moon_game/data/logs/
 moon_game/data/*.log
+
+# Offline speech model (downloaded by moon_game/setup_voice.py)
+moon_game/models/
