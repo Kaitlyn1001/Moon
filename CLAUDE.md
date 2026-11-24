@@ -20,7 +20,7 @@ Nov 9–15 2026) so work can continue on any machine.
 
 ## Architecture (moon_game/)
 - `server.py` — stdlib ThreadingHTTPServer on port 8020; SSE events; Claude (anthropic SDK, model
-  `claude-opus-5-5`, effort low, server-side fallback beta); ElevenLabs TTS/STT; serial bridge to the bots.
+  `claude-sonnet-5-5` since 2026-11-24, effort low, server-side fallback beta); ElevenLabs TTS/STT; serial bridge to the bots.
 - `game/engine.py` — `GameEngine`, the **only** thing that changes game state. Every card read (real or
   simulated) goes through `scan()`: device → card → phase → de-dupe → busy → door knock / return / trip.
 - `game/content.py` — all fixed case data (places, roads, clues E0/E1/E3–E6, residents' knowledge and fixed lines,
@@ -266,8 +266,11 @@ firmware, data/game_config.json + bot_config.json, web/, game/, tests/, 角色pr
   (the author's $5 credit ran out in one afternoon of testing). `dialogue.build_request` now puts the stable
   parts first (rules → role prompt → dialogue in 10-line chunks, 1 h cache) and only ~1.8k tokens per line are
   uncached; estimate ~$1.5–2 per game. Every call's tokens and cost are logged as `llm_usage` in
-  `data/logs/<game>.jsonl` — check those after a real game. The author chose this over switching models;
-  Sonnet 5.5 / Haiku 5.5 remain options only if the author asks.
+  `data/logs/<game>.jsonl` — check those after a real game.
+- **2026-11-24: switched to Sonnet 5.5** (`dialogue.MODEL`; the author found Opus too expensive): $2 / $10 per MTok,
+  half of Opus 5.5, so roughly $0.5–1 per game. `dialogue.PRICES` holds the prices per model so the `llm_usage` cost
+  matches the model in use; `MOON_MODEL` in `.env` overrides the model (e.g. `claude-opus-5-5` to go back).
+  Haiku 5.5 ($0.10 / $0.50) was offered (all, or only the short lines) but not chosen; not tested for quality.
 
 ## Open items
 - Real-bot playtest on Windows of the 4.0 flow; **calibrate Pat to switch** on the real bots (IMU lines come ~10 a

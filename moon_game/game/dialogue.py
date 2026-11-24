@@ -16,7 +16,8 @@ PROMPT_DIR_DEFAULT = os.path.normpath(os.path.join(os.path.dirname(__file__), ".
 if not os.path.isdir(PROMPT_DIR_DEFAULT):   # portable copy: prompts shipped inside moon_game/
     PROMPT_DIR_DEFAULT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "角色prompt"))
 
-MODEL = os.environ.get("MOON_MODEL", "claude-opus-5-5")
+# Sonnet 5.5 since 2026-11-24 (the author's choice, to halve the cost per game; was Opus 5.5)
+MODEL = os.environ.get("MOON_MODEL", "claude-sonnet-5-5")
 EFFORT = os.environ.get("MOON_EFFORT", "low")   # short spoken lines: keep latency low
 
 DEFAULT_SHARED_RULES = {
@@ -537,8 +538,13 @@ def fallback_line(engine, bot_id, mode, player_question=None, evidence_id=None):
     }.get(mode, "I need the master to confirm more information.")
 
 
-# Opus 5.5 list prices per million tokens: input, cache read, 5-min cache write, 1-h cache write, output
-PRICE = {"in": 4.0, "cache_read": 0.20, "write_5m": 5.0, "write_1h": 8.0, "out": 20.0}
+# List prices per million tokens: input, cache read, 5-min cache write (1.25x input), 1-h cache write (2x input), output
+PRICES = {
+    "claude-opus-5-5":   {"in": 4.0, "cache_read": 0.20, "write_5m": 5.0, "write_1h": 8.0, "out": 20.0},
+    "claude-sonnet-5-5": {"in": 2.0, "cache_read": 0.10, "write_5m": 2.5, "write_1h": 4.0, "out": 10.0},
+    "claude-haiku-5-5":  {"in": 0.10, "cache_read": 0.01, "write_5m": 0.125, "write_1h": 0.20, "out": 0.50},
+}
+PRICE = PRICES.get(MODEL, PRICES["claude-opus-5-5"])
 
 
 def usage_of(resp, started=None):
