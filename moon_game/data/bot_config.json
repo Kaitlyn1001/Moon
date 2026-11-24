@@ -59,7 +59,7 @@
    "ring_color": "#3b9a5a",
    "voice": {
     "voice_id": "bFrjFL4nlpeYNwNRhXxq",
-    "stability": 0.5,
+    "stability": 0.45,
     "similarity_boost": 0.75,
     "style": 0.3,
     "speed": 1.2,
@@ -107,6 +107,16 @@
     "speed": 1.0,
     "use_speaker_boost": true
    }
+  }
+ },
+ "ambience": {
+  "garden": {
+   "volume": 0.7,
+   "under_speech": 0.4
+  },
+  "river": {
+   "volume": 0.6,
+   "under_speech": 0.3
   }
  }
 }

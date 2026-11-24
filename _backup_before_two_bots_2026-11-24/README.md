@@ -1,0 +1,262 @@
+# Who Stole the Moon? — v1 (functional build)
+
+A standalone project; Voicers and MossBells are untouched. Case, places, clues and rules come from
+`../Who_Stole_the_Moon_Game_Bible_v1.md`; the four partners' formal prompts are read from `../角色prompt/`.
+Everything the player sees and hears is in English.
+
+The physical table is the map. The computer screen is a companion display: who is speaking, where each
+partner stands and can go next, the case file, and the player's controls.
+
+## Run
+
+The server starts by itself whenever you log in to this Mac and restarts if it crashes
+(`~/Library/LaunchAgents/com.moongame.server.plist`; log in `~/Library/Logs/moongame-server.log`).
+After changing the code, restart it with:
+
+```bash
+~/Desktop/Moon/moon_game/start.sh
+```
+
+Turn the auto-start off / on:
+
+```bash
+launchctl bootout gui/$(id -u)/com.moongame.server
+```
+
+```bash
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.moongame.server.plist
+```
+
+- Game: http://localhost:8020
+- Bot console (four partners): http://localhost:8020/bots
+- Use Chrome (voice input relies on Chrome's Web Speech).
+- Needs python3 with `anthropic` and `pyserial` (already installed on this Mac for Voicers).
+
+### Keys (optional)
+Copy `.env.example` to `.env` and fill in `ANTHROPIC_API_KEY` / `ELEVENLABS_API_KEY`, or enter them in the bot
+console under ⚙ API keys (written only to the local `.env`).
+- Without an Anthropic key, partners speak short neutral template lines (tagged “template”); all rules still apply.
+- Without an ElevenLabs key, the browser's own voices are used.
+
+## How the team moves (version 3.0, from New map.pdf)
+
+- The **Town Square** is the base: all four partners start there, and every place can be reached from it.
+- **One partner at a time** goes out with the player: set them down at a place (uses one of 8 trips).
+  While one is out, setting down another is refused ("only one partner goes with you at a time").
+- At that place the partner reads the clue; at the Bakery / Theater / Garden they can also knock on the
+  resident's door (free).
+- Then set the partner back on the **Town Square** (free). That starts a **team huddle**: the returning
+  partner recaps the trip, the other partners each give a different opinion and propose who goes next and
+  where, and **the Detective sums up last** with one recommendation. The player decides.
+- **Map (New map.pdf, 2026-11-18):** six places: Town Square in the middle, Bakery top left, Bell Tower top right,
+  Warehouse right, Garden bottom right, Theater bottom left. Two-way roads: Square-Bakery, Square-Bell Tower,
+  Square-Warehouse, Square-Garden, Square-Theater, Bakery-Bell Tower, Bell Tower-Warehouse, Warehouse-Garden,
+  Garden-Theater (nothing else; `content.MAP_EDGES`). A move must follow a road AND go out from / back to the
+  square, so the roads between two places are on the map but a partner always comes back to the square in between.
+- Ben's, Iris's and Nora's houses hang off the Bakery, Theater and Garden. They are not places to move to: the partner
+  must already stand at that place, and knocking never uses a trip.
+- **The Bridge and the Small Dock are no longer places** (version 3.0). Their old cards (UIDs kept under
+  `retired_cards` in `data/game_config.json`) only say "The Bridge isn't a place we can search on this map. No trip
+  was used." The bridge is still in the story: the Bell Tower log sees the cart cross it.
+- After the 8th trip the partner can still knock, then comes back; that last huddle leads to the final answer.
+- **The player speaks in every huddle.** Part 1: the returning partner recaps the trip (including what a resident
+  said), another partner questions them about it, they answer, then the Detective asks the player what they
+  think. The team waits ("Your turn" banner; trips are blocked) until the player says something or presses Skip.
+  Part 2 is a real exchange: one partner reacts to the player and proposes a trip, a second partner pushes back
+  on them by name (a little friction is allowed), the first answers, a third voice takes a side when there is
+  one, and the Detective sums up last, naming who disagreed about what. Speakers rotate each trip. The kickoff
+  huddle before the first trip works the same way.
+- The opening and the first two trips say plainly that the partner comes back to the Town Square for the team talk.
+- After reading a clue the partner gives one short thought and asks the player what they make of it (no
+  "go here next" advice on the spot).
+- A question the player asks outside a huddle: one partner answers; another adds a one-line aside (`chime`).
+  While a partner is out on a trip, only that partner answers — the others are at the square and can't hear.
+- At a resident's door: the resident greets, the partner replies, then the partner says (fixed line)
+  "<player> has two quick questions for you, <resident>." — no narrator line. If the player hands the question
+  over ("you ask her", "do you have anything to ask Ben, reporter?", "I don't know what to ask"), the partner
+  asks one question themself and the resident answers it (it counts as one of the two). Residents answer what
+  was actually asked: they react to a clue the player mentions before saying what they don't know.
+- **Sounds** (`web/sfx/`, supplied by the author): knocking on a door plays `knock.mp3` once; only when the
+  resident is home `door_open.mp3` follows, and the resident speaks after it. While the partner is out at the
+  Garden, `garden.mp3` loops (`river.mp3` was for the Bridge and the Small Dock, which left the map). Background sounds fade out when the
+  partner comes back and stop while the player is recording. Their levels, normal and while someone speaks,
+  are set in **Bot console → Background sounds** (0–300%, with Listen buttons) and apply to the game at once.
+- **Nora's confession ends the game.** After she confesses, the narrator asks the player to bring the partner back
+  to the square; there the partner tells the team, two partners react, the Detective closes the case, and the
+  reveal plays (solved). Nobody asks "where next?".
+- **Personalities.** Besides the formal prompts in `角色prompt/`, `content.VOICES` gives each partner a speaking
+  style (Detective dry and precise, Reporter quick and nosy, Magician theatrical, Caretaker gruff and practical)
+  and rivalries (Reporter ↔ Caretaker, Magician ↔ Detective) that drive the huddle arguments.
+- **Rings.** While a partner speaks its ring follows the loudness of its voice (auto-gain, so quiet voices also
+  swing from dark to bright). If ElevenLabs can't be reached the browser stand-in voice still makes the ring
+  flicker, and it uses a voice of the same gender (`content.VOICE_GENDER`). ElevenLabs requests are retried.
+- **Resident lights.** A fifth board, a Feather ESP32 V2 named `npc-lights` (`firmware/npc_lights/`), drives one
+  plain LED per resident (470 Ω each to GND): **Ben GPIO27 blue, Iris GPIO32 red, Nora GPIO33 yellow**. While a
+  resident speaks, the page sends their voice loudness and their LED flickers with it (PWM, `NPCL BEN 70`); it goes
+  off when they finish or are cut off. Power-up runs a test loop (Ben, Iris, Nora 2 s each, all 3 s, off 2 s) until
+  the server connects and turns it off. Bot console → Resident voices → Listen also flickers the light. On-screen
+  resident colours match the LEDs. Upload: arduino-cli (on the Windows PC in `%LOCALAPPDATA%\WhoStoleTheMoon\arduino-cli`,
+  ESP32 core 4.0.0), board `esp32:esp32:adafruit_feather_esp32_v2`; copy the sketch to an ASCII-only path first.
+- **Shake to interrupt**: gently shake the partner who is talking and the discussion pauses: their voice stops,
+  nobody else jumps in, the ring dims briefly and the screen says "Discussion paused". Ask something, press
+  "Continue discussion", or set a partner down somewhere to go on. Clues, positions and trips never change, and
+  cards always work. Calibrate in Bot console → Shake to interrupt (live motion bars per bot). The screen's
+  Stop & pause button does the same.
+- **Hold Space to talk**: recording starts when Space goes down and stops when it's released (the mic button
+  still works). Space in a text box is just a space.
+- **Voice input runs on this computer.** Run `python setup_voice.py` once per computer: it installs `vosk`
+  and downloads its small English model (~40 MB) into `models/` (not in git). The page then records plain WAV
+  (with a live mic-level meter) and the server turns it into text offline in about a second. Without it the
+  page falls back to the browser's online recognition (unreliable in China) and then ElevenLabs (needs the
+  key's "Speech to Text" permission). On Windows, Vosk can't open a path with Chinese characters, so the
+  server keeps a copy of the model in `%LOCALAPPDATA%\WhoStoleTheMoon\`.
+- While an answer is being prepared the page shows "<who> is thinking…" (after 8 s: "taking a while… slow
+  connection?"); a second question is held back, and a failed request is reported. Claude calls give up after
+  ~20 s and fall back to fixed lines, so the game never sits silent.
+- **Whole-game memory.** Every line said aloud is kept for the whole game (up to 3000 lines) and every partner
+  gets all of it, plus all resident statements, the huddle summaries and the player's stated hunches, so nobody
+  forgets a clue or what was said. Residents also get everything they said to the team earlier and stay consistent.
+- **"What do we know right now?"** (also "recap", "sum it up", "catch me up", "so far"…) gets one organised answer
+  — clues by place, testimony, the biggest open question, trips left — from the Detective, or from the partner
+  named / out on a trip.
+- The Detective's summary of each huddle is saved and shown in the case file under the clue from that trip
+  (the kickoff summary sits under E0). A large "trips left" counter sits under the stage, with who is out right
+  now; with 3 or fewer trips left the Detective also reminds the player in the huddle.
+
+## The case (content version 3.0 — New map.pdf, 2026-11-18; the case itself dates from 2026-11-10)
+
+The case was reworked so no single clue or ordinary question gives the answer. Saves from older case
+versions are discarded on load (the page says the case was updated); devices and NFC cards are kept.
+
+**Places and clues (6 places).** Clue IDs are kept from version 2 so the resident and confession rules stay the
+same; E2 (Tracks on the Bridge) and E7 (Crate at the Dock) were removed with their places. The screen shows clue
+titles only, not IDs.
+
+| Clue | Place | What it shows | What it can't show |
+|---|---|---|---|
+| E0 Frayed Rope | Town Square | the lantern was a safety risk | who moved it |
+| E1 Missing Blue Cart | Bakery | first only the empty cart spot; asking Ben about the cart adds his account: someone borrowed it ~8pm, he never saw them | who borrowed it |
+| E3 Lantern in the Warehouse | Warehouse | where it is; laid on cloth, repair tools, lock not forced | who brought it |
+| E4 Unsigned Note | Garden | "...rope isn't safe... take it down first..." — a motive direction | name, destination |
+| E5 Theater Photo | Theater | time-stamped 20:20: Ben and Iris both at the theater, holding up its flat moon set | why 20:20 matters (needs E6) |
+| E6 Bell Tower Log | Bell Tower | 20:20: someone wheeled the lantern over the bridge (the crossing time, not when it was taken down); notes the bridge is not a search spot and is at least ten minutes' walk from the Theater | the pusher's face |
+
+**Times.** Public: E1 "around eight", E5 and E6 "20:20" (checked, same clock), and the map note "at least ten
+minutes' walk from the Theater to the Bridge" (said in the intro, shown above the case file, in the partners'
+public setting). No other clue has a clock time. Backstage timeline (reveal only, never given to partners):
+19:50 Nora sees the frayed rope · 20:00 borrows the cart · 20:10 Ben goes to the theater · 20:15 Nora takes the
+lantern down and leaves the square · 20:20 crosses the bridge while Ben and Iris are photographed at the theater ·
+20:30 the lantern reaches the warehouse. Partners may only state times found in unlocked clues, residents' words
+or the public setting. Trips are not converted into minutes.
+
+**Key deduction:** E6 (lantern crossed the bridge at 20:20) + E5 (Ben and Iris at the theater at 20:20, at
+least ten minutes' walk away) → of the three residents, only Nora is left. E0, E3, E4 explain why.
+
+**Residents and doors** (knocking never uses a visit; a partner must stand at that place; two questions per
+visit; a reader resting on the door card doesn't knock again):
+- **Ben** (Bakery) — defensive. Knows he lent the cart to someone he never saw, then went to help Iris at the
+  theater; the theater has a camera. Asking about the cart or last night unlocks E1's second stage.
+- **Iris** (Theater) — blunt. The theater moon is a flat board; Ben helped her last night; the backstage camera
+  may have photos; she and Nora both have warehouse keys (a key proves nothing by itself).
+- **Nora** (Garden) — away (note on the door) until the team huddle after the 4th trip, where word comes that she is home.
+  Her one fixed lie: "After eight last night I was at home the whole time." Pressed without the evidence, she answers
+  in her own nervous words, and the program makes sure "home all evening" is in it and that she never admits anything.
+  **She confesses only when the program sees E5 and E6 unlocked AND the player challenges her** (her
+  whereabouts, whether she moved it, or an accusation — judged by meaning, not keywords). Pressing her
+  without that evidence never changes anything; after two tries the partner at the door says what's missing.
+  Once she confesses she never takes it back (until a new game).
+
+Each resident's model only sees that resident's own allowed knowledge (`NPC_KNOWLEDGE` in
+`game/content.py`), never the case truth. The model also tags what each question is about; the engine — not
+the model — uses those tags to unlock Ben's account and to choose Nora's lie, denial or confession.
+
+**Final question:** "Who moved the moon lantern?" — Nora / Ben / Iris, plus an optional "Which clue made
+you choose this person?" that is recorded but never scored. The choice is read back and must be confirmed.
+Nora wins; Ben or Iris loses. Either way the reveal shows the full timeline and how E5 and E6 check each other.
+Nora's confession is not required; if she confesses, the case closes as solved when the partner gets back to the square.
+
+**Kept from earlier playtests:** the player is asked their name; partners speak in story terms (no "scan the
+card"); partners know every teammate's reachable places; lines are kept short.
+
+## Who can change what
+
+| File | Role | Changes game state? |
+|---|---|---|
+| `game/content.py` | Fixed case data: 6 places, 3 resident doors, map roads, square-based moves, clues E0, E1, E3–E6, resident knowledge and fixed lines, narrator lines, correct answer | read-only data |
+| `game/engine.py` | **Game master**: phase, positions, moves left, clue unlocks, confirmations, verdict, save file | **the only place** |
+| `game/dialogue.py` | Builds each partner's context (public setting + unlocked clues only) and returns a line | read-only |
+| `game/hardware.py` | Serial bridge for four ESP32 bots (Voicers firmware protocol) | only passes card reads to `engine.scan()` |
+| `server.py` | HTTP API, ElevenLabs proxy, firmware flashing | — |
+| `web/` | Game screen (`index.html`, `game.js`) and bot console (`bots.html`, `bots.js`) | — |
+| `firmware/moon_bot/` | Firmware (Voicers firmware, extended to esp32-1…4) | — |
+
+- Simulated and real NFC scans both go through the same `engine.scan(device_id, uid)`.
+- The case truth only enters a partner's context after the player has confirmed their answer.
+- A new clue is read aloud **word for word** by the partner who found it; the model only adds one line of
+  interpretation, then another partner responds — so no key fact can be dropped.
+- The verdict comes from the program, not from a model: the player picks a person, it is read back, and
+  only a confirmed choice is revealed.
+- Saved data: `data/game_state.json` (current game), `data/game_config.json` (device bindings, NFC cards),
+  `data/bot_config.json` (voices, colours, imported prompts), `data/logs/<game_id>.jsonl` (session log).
+
+## Tests
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+## Cards on the table
+
+| Sticker | Card | Card UID |
+|---|---|---|
+| 1 | Town Square (start; the four bots park here) | 0463964CC42A81 |
+| 2 | Bakery | 04B91578CD2A81 |
+| 3 | (Bridge — removed in 3.0, card retired) | 047AD710CE2A81 |
+| 4 | Warehouse | 049C8914CE2A81 |
+| 5 | Garden | 04CA133AD22A81 |
+| 6 | Theater | 044E2959CE2A81 |
+| 7 | Bell Tower | 96D67E8E |
+| 8 | (Small Dock — removed in 3.0, card retired) | C9A79829 |
+| — | Ben's door (next to the Bakery) | 04213767D22A81 |
+| — | Iris's door (next to the Theater) | 045AB532C92A81 |
+| — | Nora's door (next to the Garden) | 04C2C774D52A81 |
+
+Register the three door cards in the game page → Developer & setup → NFC cards → "Scan" next to each door.
+The Town Square has **four standing spots**, each with its own card registered as Town Square (Developer & setup →
+NFC cards → Town Square → "Scan another", up to 4; ✕ forgets one). Any partner may stand on any spot, in any order;
+moving between square spots does nothing, and coming back from a trip onto any square spot is a normal return.
+So the table has 12 cards: four square spots, five places and three doors.
+
+Roads the physical map shows (New map.pdf): 1–2, 1–7, 1–4, 1–5, 1–6, 2–7, 7–4, 4–5, 5–6.
+
+## Running on another computer (Windows)
+
+Use this when the bots are plugged into another computer (e.g. the Windows PC where the 4-in-1 USB cable works).
+The bots must be plugged into the computer that runs the game; a browser on another computer cannot reach USB.
+
+1. On this Mac, build the package: it is `../WhoStoleTheMoon_windows.zip` (no API keys, no saved game; it does
+   include the bot bindings, the 10 registered cards, voice settings and the four role prompts).
+2. On the other computer, install Python 3.11 from python.org and tick **"Add python.exe to PATH"**.
+3. Unzip, open the `WhoStoleTheMoon` folder and double-click **`start_windows.bat`**. It installs the two
+   packages it needs (`anthropic`, `pyserial`) and opens http://localhost:8020 in the browser. Use Chrome.
+4. In the game → **Bot console** → **⚙ API keys**, paste the Anthropic and ElevenLabs keys (stored only on that computer).
+5. Close anything else that uses the bots' USB ports first (MossBells, Arduino IDE serial monitor).
+
+## Hardware notes from bring-up
+
+- The boards run the **MossBells firmware** (same serial protocol, names `esp32-1`…`esp32-4` plus a role).
+  No re-flashing is needed; the game reads the first word of `ID:esp32-1 ROLE:keeper`.
+- **Stop MossBells before playing.** Its server (`local-server.js`, port 3000) keeps restarting its
+  `serial-bridge.py`, which grabs every bot's USB port, so this game can't connect.
+- The GenesysLogic USB-C hub/adapter only shows its USB 3 side on this Mac, so the bots (USB 2) behind it
+  are invisible. Plug the bots straight into the Mac, or use a different (ideally powered) USB hub.
+
+## Connecting the hardware
+
+1. Plug the Feathers into the Mac with **data** cables (not through a hub that only shows its USB 3 side).
+   The server looks for `/dev/cu.usbserial-*` every 2 s and asks each board its name.
+2. Names must be `esp32-1` … `esp32-4`. The two Voicers boards should already be esp32-1 / esp32-2; flash the
+   other two from the bot console (“Flash firmware”, numbers 3 and 4), one board plugged in at a time.
+3. Check each partner's “Device” in the bot console (esp32-N → bot_N).
+4. Game screen → Developer & setup → NFC location cards: press “Scan” for a place, then put its card on any reader.
+5. Play the seven-move route from Bible §6 (acceptance test 21).

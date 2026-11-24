@@ -40,7 +40,7 @@ load_env()
 from game import content as C          # noqa: E402
 from game import dialogue as D         # noqa: E402
 from game.engine import GameEngine     # noqa: E402
-from game.hardware import HardwareBridge   # noqa: E402
+from game.hardware import HardwareBridge, SHAKE_DEFAULTS   # noqa: E402
 
 PORT = int(os.environ.get("PORT", "8020"))
 HOST = os.environ.get("HOST", "127.0.0.1")
@@ -59,7 +59,6 @@ DEFAULT_VOICES = {   # ElevenLabs premade voices; change them on the bot page
     "bot_1": "onwK4e9ZLuTAKqWW03F9",   # Daniel — calm
     "bot_2": "XB0fDUnXU5powFXDhCwa",   # Charlotte — lively
     "bot_3": "N2lVS1w4EtoT3dr4eOWO",   # Callum — theatrical
-    "bot_4": "nPczCjzI2devNBz1zQrb",   # Brian — deep, older
     "narrator": "JBFqnCBsd6RMkjVDRZzb",  # George — host
     # Residents (ElevenLabs premade voices; change them in the Bot console)
     "ben": "TxGEqnHWrfWFTfGW5XK5",       # Josh — younger, defensive
@@ -68,12 +67,19 @@ DEFAULT_VOICES = {   # ElevenLabs premade voices; change them on the bot page
 }
 
 
+AMBIENT_TRACKS = ("garden",)   # river.mp3 played at the Bridge / Small Dock, which left the map in version 3.0
+
+
 def default_bot_config():
     cfg = {"shared_rules": "", "conversation": {"followups": 1, "length": "short", "history": 12},
            "bots": {}, "narrator": {"voice": {"voice_id": DEFAULT_VOICES["narrator"], "stability": 0.6,
                                               "similarity_boost": 0.75, "style": 0.1, "speed": 1.0, "use_speaker_boost": True}}}
     cfg["npcs"] = {n: {"voice": {"voice_id": DEFAULT_VOICES[n], "stability": 0.45, "similarity_boost": 0.75,
                                  "style": 0.35, "speed": 1.0, "use_speaker_boost": True}} for n in C.NPC_IDS}
+    # Background sounds (web/sfx/): 1.0 = the file as recorded, up to 3.0 (amplified); set in the Bot console
+    cfg["ambience"] = {t: {"volume": 1.0, "under_speech": 0.4} for t in AMBIENT_TRACKS}
+    # Shaking the partner who is speaking pauses the discussion (game/hardware.py ShakeDetector)
+    cfg["shake"] = dict(SHAKE_DEFAULTS)
     for b in C.BOT_IDS:
         cfg["bots"][b] = {"prompt_text": None, "prompt_source": None, "muted": False, "pulse_ring": True,
                           "ring_color": C.BOTS[b]["color"],
@@ -100,6 +106,9 @@ def load_bot_config():
             cfg["narrator"]["voice"].update(saved.get("narrator", {}).get("voice", {}))
             for n in C.NPC_IDS:
                 cfg["npcs"][n]["voice"].update(saved.get("npcs", {}).get(n, {}).get("voice", {}))
+            for t in AMBIENT_TRACKS:
+                cfg["ambience"][t].update(saved.get("ambience", {}).get(t, {}))
+            cfg["shake"].update({k: v for k, v in saved.get("shake", {}).items() if k in SHAKE_DEFAULTS})
             for b in C.BOT_IDS:
                 sb = saved.get("bots", {}).get(b, {})
                 v = sb.pop("voice", {})
@@ -165,29 +174,33 @@ def device_for_bot(bot_id):
     return None
 
 
+speaking = {"bot": None, "npc": None}   # whose voice is playing on the game page (from /api/hw/speaking)
+ring_dim_until = {}            # device -> time: its ring stays dimmed after a shake
+
+# The three residents' lights: one Feather ESP32 V2 named "npc-lights" (firmware/npc_lights) with a plain LED per
+# resident (Ben GPIO27 blue, Iris GPIO32 red, Nora GPIO33 yellow). While a resident speaks, the page sends the
+# voice's loudness and their LED flickers with it; otherwise all three are off.
+NPC_LIGHTS = "npc-lights"
+
+
+def npc_lights_off():
+    bridge.send(NPC_LIGHTS, "NPC OFF")
+
+
+def npc_light_level(npc, level):
+    return bridge.send(NPC_LIGHTS, f"NPCL {npc.upper()} {int(max(0, min(100, level)))}")
+
+
 def ring_idle_all():
+    """Rings are dark unless a partner is talking or was just shaken (author, 2026-11-24)."""
     for b in C.BOT_IDS:
         dev = device_for_bot(b)
-        if dev:
-            if bot_cfg["bots"][b].get("pulse_ring", True):
-                bridge.ring(dev, "BREATHE", tuple(int(x * 0.5) for x in hex_rgb(bot_cfg["bots"][b]["ring_color"])))
-            else:
-                bridge.ring(dev, "OFF")
+        if dev and time.time() >= ring_dim_until.get(dev, 0):
+            bridge.ring(dev, "OFF")
 
 
 def on_engine_event(ev):
     broadcast(ev)
-    if ev.get("type") == "scan_result" and ev.get("bot_id"):
-        dev = device_for_bot(ev["bot_id"])
-        if not dev:
-            return
-        st = ev.get("status")
-        color = hex_rgb(bot_cfg["bots"][ev["bot_id"]]["ring_color"])
-        if st == "moved":
-            bridge.send(dev, f"RING SPIN {color[0]} {color[1]} {color[2]} 255 210 80")
-        elif st not in ("duplicate", "already_here", "needs_confirm"):
-            bridge.ring(dev, "SOLID", (200, 0, 0))
-            threading.Timer(1.2, ring_idle_all).start()
 
 
 engine.listeners.append(on_engine_event)
@@ -196,14 +209,117 @@ engine.listeners.append(on_engine_event)
 def on_hw_event(ev):
     broadcast(ev)
     if ev.get("event") == "connected":
-        threading.Timer(1.5, ring_idle_all).start()
+        if ev.get("device_id") == NPC_LIGHTS:
+            threading.Timer(0.5, npc_lights_off).start()     # ends the power-up test loop
+        else:
+            threading.Timer(1.5, ring_idle_all).start()
+    if ev.get("event") == "shake":
+        handle_shake(engine.config["bindings"].get(ev.get("device_id")), "hardware")
 
 
-bridge = HardwareBridge(engine, on_hw_event)
+SHAKE_FLASH_S = 1.2
+
+
+def flash_rings(bots):
+    """A shake that counted: those partners' rings spin once in their colour, then go dark again."""
+    for b in bots:
+        dev = device_for_bot(b)
+        if dev:
+            c = hex_rgb(bot_cfg["bots"][b]["ring_color"])
+            ring_dim_until[dev] = time.time() + SHAKE_FLASH_S
+            bridge.ring(dev, "SOLID", c)
+            bridge.send(dev, f"RING SPIN {c[0]} {c[1]} {c[2]} 255 210 80")
+    threading.Timer(SHAKE_FLASH_S + 0.05, ring_idle_all).start()
+
+
+def handle_shake(bot_id, source):
+    """Shaking wakes a partner (author, 2026-11-24; it no longer interrupts). A partner out investigating: the
+    player goes back to it (engine.focus). A partner at the square: everyone at the square wakes up and asks the
+    player what happened (engine.wake_square). Shaking the partner the player is already with does nothing."""
+    if not bot_id:
+        return {"ok": False, "status": "unknown_bot"}
+    if engine.state["bots"][bot_id]["location"] == C.HUB:
+        r = engine.wake_square(bot_id, source)
+        woke = engine.at_square() if r.get("ok") else []
+    else:
+        r = engine.focus(bot_id, source)
+        woke = [bot_id] if r.get("ok") else []
+    engine._log("shake", bot=bot_id, source=source, status=r.get("status"))
+    broadcast({"type": "shake", "bot_id": bot_id, "acted": bool(woke), "status": r.get("status")})
+    if woke:
+        flash_rings(woke)
+    return r
+
+
+bridge = HardwareBridge(engine, on_hw_event, shake_params=lambda: bot_cfg["shake"])
 
 # ---------------------------------------------------------------------------- TTS
+# Offline speech recognition (Vosk) — the page's built-in recognition (Chrome/Edge online services) and
+# ElevenLabs (key without Speech-to-Text) both failed on the Windows PC. Set up with `python setup_voice.py`.
+VOSK_DIR = os.path.join(ROOT, "models", "vosk-model-small-en-us-0.15")
+_vosk = {"model": None, "error": None}
+_vosk_lock = threading.Lock()
+
+
+def stt_local_available():
+    if not os.path.isdir(VOSK_DIR):
+        return False
+    try:
+        import vosk  # noqa: F401
+        return True
+    except Exception:
+        return False
+
+
+def _vosk_model_path():
+    """Vosk can't open a folder whose path has non-ASCII characters on Windows ("Failed to create a
+    model"; the game lives under D:\\文档sims\\...). Then a one-time copy in an ASCII-only folder is used."""
+    if VOSK_DIR.isascii():
+        return VOSK_DIR
+    import shutil
+    import tempfile
+    for base in (os.environ.get("LOCALAPPDATA"), os.environ.get("PUBLIC"), tempfile.gettempdir()):
+        if base and base.isascii():
+            alt = os.path.join(base, "WhoStoleTheMoon", os.path.basename(VOSK_DIR))
+            if not os.path.isdir(alt):
+                shutil.copytree(VOSK_DIR, alt)
+            return alt
+    return VOSK_DIR
+
+
+def stt_local(wav):
+    """16-bit mono WAV → text with Vosk, on this computer. Returns (text, None) or (None, reason)."""
+    import io
+    import wave
+    try:
+        import vosk
+        with _vosk_lock:
+            if _vosk["model"] is None:
+                vosk.SetLogLevel(-1)
+                _vosk["model"] = vosk.Model(_vosk_model_path())
+        wf = wave.open(io.BytesIO(wav))
+        rec = vosk.KaldiRecognizer(_vosk["model"], wf.getframerate())
+        parts = []
+        while True:
+            data = wf.readframes(4000)
+            if not data:
+                break
+            if rec.AcceptWaveform(data):
+                parts.append(json.loads(rec.Result()).get("text", ""))
+        parts.append(json.loads(rec.FinalResult()).get("text", ""))
+        return " ".join(p for p in parts if p).strip(), None
+    except Exception as e:
+        return None, f"local speech recognition failed: {e}"
+
+
 def stt(audio, content_type):
-    """Recorded speech → text with ElevenLabs Scribe. Returns (text, None) or (None, reason)."""
+    """Recorded speech → text: on this computer (Vosk) when set up, else ElevenLabs Scribe.
+    Returns (text, None) or (None, reason)."""
+    if "wav" in content_type and stt_local_available():
+        text, err = stt_local(audio)
+        if text is not None:
+            return text, None
+        engine._log("stt_error", error=err)
     key = os.environ.get("ELEVENLABS_API_KEY")
     if not key:
         return None, "no_key"
@@ -244,18 +360,27 @@ def tts(speaker, text):
                                "style": v["style"], "use_speaker_boost": v["use_speaker_boost"], "speed": v["speed"]}}
     if engine.lang == "zh" and "v2_5" in ELEVEN_MODEL:
         body["language_code"] = "zh"
-    req = urllib.request.Request(
-        f"https://api.elevenlabs.io/v1/text-to-speech/{v['voice_id']}?output_format=mp3_44100_128",
-        data=json.dumps(body).encode(), method="POST",
-        headers={"xi-api-key": key, "Content-Type": "application/json", "Accept": "audio/mpeg"})
-    try:
-        with urllib.request.urlopen(req, timeout=25) as r:
-            return r.read(), None
-    except urllib.error.HTTPError as e:
-        detail = e.read()[:300].decode("utf-8", "replace")
-        return None, f"ElevenLabs refused voice {v['voice_id']} (HTTP {e.code}): {detail}"
-    except Exception as e:
-        return None, str(e)
+    err = None
+    # A dropped connection is retried: falling back to a browser voice gives the speaker the wrong
+    # voice (Windows playtest: the Detective spoke in a woman's voice).
+    for attempt in range(3):
+        req = urllib.request.Request(
+            f"https://api.elevenlabs.io/v1/text-to-speech/{v['voice_id']}?output_format=mp3_44100_128",
+            data=json.dumps(body).encode(), method="POST",
+            headers={"xi-api-key": key, "Content-Type": "application/json", "Accept": "audio/mpeg"})
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                return r.read(), None
+        except urllib.error.HTTPError as e:
+            detail = e.read()[:300].decode("utf-8", "replace")
+            err = f"ElevenLabs refused voice {v['voice_id']} (HTTP {e.code}): {detail}"
+            if e.code < 500 and e.code != 429:
+                break
+        except Exception as e:
+            err = str(e)
+        time.sleep(0.6 * (attempt + 1))
+    engine._log("tts_error", speaker=speaker, error=(err or "")[:200])
+    return None, err
 
 
 # ---------------------------------------------------------------------------- firmware flashing
@@ -286,12 +411,67 @@ def conv():
     return bot_cfg["conversation"]
 
 
-def make_ask_script(text, bot_id=None):
+def log_usage(who, mode, res):
+    """Tokens and approximate cost of one Claude call → the session log (data/logs/<game>.jsonl)."""
+    if res.get("usage"):
+        engine._log("llm_usage", who=who, mode=mode, **res["usage"])
+
+
+def ask_at_door(text):
+    """The player speaks while a resident's door is open. Questions go to the resident (two per
+    visit); talking to the partner beside them, or asking that partner to ask, uses none."""
+    e = engine
+    partner = e.state["visit"]["bot_id"]
+    if not e.state["visit"].get("choice"):
+        # The partner just asked: both yourself, one each, or shall I ask both?
+        choice = D.visit_choice(text)
+        if choice:
+            e.add_line("player", text, kind="player")
+            return e.set_visit_choice(choice)
+    if D.delegates_question(text):
+        return partner_asks(text)
+    named = D.addressed_partner_at_start(text)
+    if named:
+        return make_ask_script(text, named)
+    e.add_line("player", text, kind="player")
+    turn = D.npc_turn(e, text)
+    if turn.get("error"):
+        e._log("llm_error", npc=e.state["visit"]["npc"], error=turn["error"])
+    log_usage(e.state["visit"]["npc"], "npc", turn)
+    if turn.get("directed_at") == "partner":
+        # Claude judged it was meant for the partner, not the resident
+        if "ask" in text.lower() or "问" in text:
+            return partner_asks(text, recorded=True)
+        return make_ask_script(text, partner, record=False)
+    return e.npc_answer(turn["topics"], turn["reply"], question=text)
+
+
+def partner_asks(text, recorded=False):
+    """The player asked the partner at the door to put a question to the resident: the partner asks
+    one (Claude), the resident answers it. It counts as one of the visit's questions."""
+    e = engine
+    v = e.state["visit"]
+    if not recorded:
+        e.add_line("player", text, kind="player")
+    q = D.generate_line(e, bot_cfg["bots"], bot_cfg.get("shared_rules"), v["bot_id"], "visit_partner_ask",
+                        player_question=text)
+    if q.get("error"):
+        e._log("llm_error", bot=v["bot_id"], error=q["error"])
+    log_usage(v["bot_id"], "visit_partner_ask", q)
+    turn = D.npc_turn(e, q["text"], asked_by_partner=True)
+    if turn.get("error"):
+        e._log("llm_error", npc=v["npc"], error=turn["error"])
+    log_usage(v["npc"], "npc", turn)
+    return e.npc_answer(turn["topics"], turn["reply"], partner_question=q["text"], question=q["text"])
+
+
+def make_ask_script(text, bot_id=None, record=True):
     st = engine.state
     phase = st["phase"]
     lang = engine.lang
     engine.interrupt()
-    engine.add_line("player", text, kind="player")
+    if record:
+        engine.add_line("player", text, kind="player")
     if D.HYPOTHESIS_RE.search(text):
         engine.record_hypothesis(text)
     if D.SUBMIT_RE.search(text):
@@ -301,9 +481,12 @@ def make_ask_script(text, bot_id=None):
         return {"script": {"id": engine.new_script(), "purpose": "ask",
                            "items": [{"speaker": "narrator", "kind": "fixed", "text": msg}]}}
     away = engine.away_bot()
-    # On a trip, the partner out with the player answers (unless the player names someone else);
-    # the partners back at the square don't chime in from afar.
-    leader = D.detect_addressed_bot(text) or (bot_id if bot_id in C.BOTS else None) or away or st["selected_bot_id"]
+    # On a trip, only the partner out with the player talks: the others are elsewhere and
+    # can't hear (playtest: the Detective answered from the square while the Reporter was out).
+    if away:
+        leader = away
+    else:
+        leader = D.detect_addressed_bot(text) or (bot_id if bot_id in C.BOTS else None) or st["selected_bot_id"]
     mode = "final_discussion" if phase in ("final_discussion", "answer_confirmation") else "answer"
     recap = bool(D.RECAP_RE.search(text))
     if recap:
@@ -312,20 +495,22 @@ def make_ask_script(text, bot_id=None):
         if not (D.detect_addressed_bot(text) or bot_id in C.BOTS or away):
             leader = C.DISCUSSION_LEADER
     items = [{"speaker": leader, "kind": "llm", "mode": mode, "player_question": text}]
+    # One partner answers properly; the others only add a quick aside (playtest: everyone answered in full)
     n = 0 if (away or recap) else int(conv().get("followups", 0))
     others = [b for b in C.BOT_IDS if b != leader and not bot_cfg["bots"][b].get("muted")]
     start = len(st["transcript"]) % max(1, len(others))
     for i in range(min(n, len(others))):
-        items.append({"speaker": others[(start + i) % len(others)], "kind": "llm", "mode": "response"})
+        items.append({"speaker": others[(start + i) % len(others)], "kind": "llm", "mode": "chime"})
     items = [it for it in items if not bot_cfg["bots"].get(it["speaker"], {}).get("muted")] or items[:1]
     return {"script": {"id": engine.new_script(), "purpose": "ask", "items": items, "leader": leader}}
 
 
 def produce_line(script_id, item):
     speaker = item.get("speaker")
+    idx = item.get("_i")                      # the line's place in its script (the page sends it)
     if item.get("kind") == "fixed":
         text = item.get("text", "")
-        recorded = engine.add_line(speaker, text, script_id=script_id)
+        recorded = engine.add_line(speaker, text, script_id=script_id, idx=idx)
         return {"text": text, "source": "fixed", "recorded": recorded}
     if speaker not in C.BOTS:
         return {"error": "bad speaker"}
@@ -338,20 +523,22 @@ def produce_line(script_id, item):
     res = D.generate_line(engine, bot_cfg["bots"], bot_cfg.get("shared_rules"), speaker, mode,
                           player_question=item.get("player_question"), evidence_id=item.get("evidence_id"),
                           repeat=bool(item.get("repeat")), length=conv().get("length", "short"),
-                          history_lines=int(conv().get("history", 12)))
-    recorded = engine.add_line(speaker, res["text"], script_id=script_id)
+                          history_lines=int(conv().get("history", 12)), target=item.get("target"))
+    recorded = engine.add_line(speaker, res["text"], script_id=script_id, idx=idx)
     if not recorded:
         return {"cancelled": True}
     if mode == "huddle_summary" and res.get("text"):
         engine.record_huddle(item.get("huddle"), res["text"], script_id=script_id)
     if res.get("error"):
         engine._log("llm_error", bot=speaker, error=res["error"])
+    log_usage(speaker, mode, res)
     return {**res, "recorded": True}
 
 
 # ---------------------------------------------------------------------------- HTTP
 STATIC_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-                ".css": "text/css; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml"}
+                ".css": "text/css; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml", ".mp3": "audio/mpeg",
+                ".wav": "audio/wav"}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -406,7 +593,8 @@ class Handler(BaseHTTPRequestHandler):
                 "npcs": {n: {"name": C.NPCS[n]["en"], "role": C.NPCS[n]["role_en"], "color": C.NPCS[n]["color"],
                              "location": C.NPCS[n]["location"], "door": C.NPCS[n]["door"]} for n in C.NPC_IDS},
                 "doors": {d: C.loc_name(d, "en") for d in C.DOORS},
-                "evidence_ids": C.EVIDENCE_IDS, "total_moves": C.TOTAL_MOVES,
+                "voice_gender": C.VOICE_GENDER,
+                "evidence_ids": C.EVIDENCE_IDS, "places_total": len(C.LOCATION_IDS) - 1, "max_out": C.MAX_OUT,"multi_card": C.MULTI_CARD,
                 "content_version": C.CONTENT_VERSION})
         if path == "/api/settings":
             return self._send(200, self._settings())
@@ -432,6 +620,7 @@ class Handler(BaseHTTPRequestHandler):
                 "keys": {"anthropic": bool(os.environ.get("ANTHROPIC_API_KEY")),
                          "elevenlabs": bool(os.environ.get("ELEVENLABS_API_KEY"))},
                 "model": D.MODEL, "effort": D.EFFORT, "eleven_model": ELEVEN_MODEL,
+                "stt_local": stt_local_available(),
                 "hardware_available": bridge.available}
 
     def _sse(self):
@@ -488,6 +677,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/game/new":
             r = e.new_game(b.get("lang"))
             ring_idle_all()
+            npc_lights_off()
             return r
         if path == "/api/game/start":
             return e.start_introduction()
@@ -510,6 +700,39 @@ class Handler(BaseHTTPRequestHandler):
             if not b.get("hold"):
                 e.tag_removed(dev)
             return r
+        if path == "/api/focus":
+            # "Go back to them" on screen — the same as shaking that partner on the table. The script reaches the
+            # game window as a "focus" event (played there, not from this reply).
+            bid = b.get("bot_id") if b.get("bot_id") in C.BOTS else None
+            r = handle_shake(bid, "screen") if bid else {"ok": False}
+            return {k: v for k, v in r.items() if k != "script"}
+        if path == "/api/sim/shake":
+            # Developer panel: the same as shaking that bot on the table (the reply keeps the script for test
+            # scripts; the page plays the "focus" event instead)
+            return handle_shake(b.get("bot_id") if b.get("bot_id") in C.BOTS else None, "simulator")
+        if path == "/api/discussion/pause":
+            # The page paused at line `from` of a script: lines prepared ahead but never played are dropped
+            e.interrupt()
+            return e.drop_unspoken(b.get("script_id"), int(b.get("from") or 0))
+        if path == "/api/discussion/continue":
+            # "Continue discussion" after a pause: the partners who hadn't spoken yet in the interrupted
+            # script carry on, with lines generated afresh (the interrupted line is never replayed)
+            items = []
+            for it in (b.get("items") or [])[:20]:
+                sp, kind = it.get("speaker"), it.get("kind")
+                if kind == "sfx" or (sp != "narrator" and sp not in C.BOTS and sp not in C.NPCS):
+                    continue
+                if kind == "llm" and (sp not in C.BOTS or it.get("mode") not in D.MAX_SENTENCES):
+                    continue
+                if kind not in ("llm", "fixed"):
+                    continue
+                items.append({k: it[k] for k in ("speaker", "kind", "mode", "text", "player_question", "target",
+                                                   "evidence_id", "huddle") if k in it})
+            if not items:
+                return {"ok": False, "error": "nothing_left"}
+            engine._log("discussion_continued", items=len(items))
+            return {"ok": True, "script": {"id": engine.new_script(), "purpose": b.get("purpose") or "ask",
+                                           "move": b.get("move"), "items": items}}
         if path == "/api/sim/lift":
             return e.tag_removed(b.get("device_id") or f"sim:{b.get('bot_id')}")
         if path == "/api/sim/simultaneous":
@@ -545,23 +768,15 @@ class Handler(BaseHTTPRequestHandler):
             ev = r["evidence"]
             sid = e.new_script()
             return {"ok": True, "script": {"id": sid, "purpose": "replay", "items": [
-                {"speaker": "narrator", "kind": "fixed", "text": f"{ev['location_name']}｜{ev['id']} {ev['title']}"},
+                {"speaker": "narrator", "kind": "fixed", "text": f"{ev['location_name']}: {ev['title']}"},
                 {"speaker": r["bot_id"], "kind": "fixed", "text": ev["text"]}]}}
         # --- dialogue
         if path == "/api/ask":
             text = (b.get("text") or "").strip()
             if not text:
                 return 400, {"error": "empty"}
-            if e.state.get("visit") and D.addressed_partner_at_start(text):
-                # Talking to a partner at the door doesn't spend one of the resident's questions
-                return make_ask_script(text, D.addressed_partner_at_start(text))
             if e.state.get("visit"):
-                # A door is open: the question goes to the resident (max two per visit)
-                e.add_line("player", text, kind="player")
-                turn = D.npc_turn(e, text)
-                if turn.get("error"):
-                    e._log("llm_error", npc=e.state["visit"]["npc"], error=turn["error"])
-                return e.npc_answer(turn["topics"], turn["reply"])
+                return ask_at_door(text)
             if (e.state.get("huddle_wait") and e.state["phase"] == "investigation" and not D.SUBMIT_RE.search(text)
                     and not D.RECAP_RE.search(text)):
                 # The team asked the player what they think: their answer goes into the huddle
@@ -576,6 +791,13 @@ class Handler(BaseHTTPRequestHandler):
             return make_ask_script(text, b.get("bot_id"))
         if path == "/api/huddle/skip":
             return e.continue_huddle(None)
+        if path == "/api/visit/choice":
+            return e.set_visit_choice(b.get("choice"))
+        if path == "/api/visit/partner_ask":
+            # The partner's turn at the door (the player chose "one each" or "you ask both")
+            if not e.state.get("visit"):
+                return {"ok": False}
+            return partner_asks("", recorded=True)
         if path == "/api/visit/leave":
             return e.leave_visit()
         if path == "/api/game/name":
@@ -620,7 +842,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/settings/register_uid":
             return e.register_uid(b.get("uid", ""), b.get("location"))
         if path == "/api/settings/unregister":
-            return e.clear_registration(b.get("location"))
+            return e.clear_registration(b.get("location"), b.get("uid"))
         if path == "/api/settings/keys":
             return self._save_keys(b)
         # --- bot config
@@ -636,6 +858,18 @@ class Handler(BaseHTTPRequestHandler):
                         if "voice_id" in nv:
                             nv["voice_id"] = clean_voice_id(nv["voice_id"])
                         bot_cfg["npcs"][n]["voice"].update(nv)
+                limits = {"gyro": (30.0, 800.0), "reversals": (1, 6), "window": (0.3, 4.0), "cooldown": (0.0, 10.0)}
+                for k, v in (b.get("shake") or {}).items():
+                    if k == "enabled":
+                        bot_cfg["shake"]["enabled"] = bool(v)
+                    elif k in limits:
+                        lo, hi = limits[k]
+                        bot_cfg["shake"][k] = round(max(lo, min(hi, float(v))), 2)
+                for t, patch in (b.get("ambience") or {}).items():
+                    if t in AMBIENT_TRACKS:
+                        for k in ("volume", "under_speech"):
+                            if k in patch:
+                                bot_cfg["ambience"][t][k] = round(max(0.0, min(3.0, float(patch[k]))), 2)
                 if "narrator_voice" in b:
                     nv = dict(b["narrator_voice"])
                     if "voice_id" in nv:
@@ -653,6 +887,8 @@ class Handler(BaseHTTPRequestHandler):
                             bot_cfg["bots"][bid]["voice"].update(v)
             save_bot_config()
             ring_idle_all()
+            if "ambience" in b:
+                broadcast({"type": "ambience", "ambience": bot_cfg["ambience"]})   # the game page applies it at once
             return bot_config_view()
         if path == "/api/botconfig/prompt":
             bid = b.get("bot_id")
@@ -688,6 +924,10 @@ class Handler(BaseHTTPRequestHandler):
             return {"ok": ok}
         if path == "/api/hw/speaking":
             bid = b.get("bot_id")
+            speaking["bot"] = bid if bid in C.BOTS else None
+            if speaking["npc"] and speaking["npc"] != bid:
+                npc_lights_off()                  # a resident stopped talking (finished, cancelled or paused)
+            speaking["npc"] = bid if bid in C.NPCS else None
             if bid in C.BOTS:
                 dev = device_for_bot(bid)
                 if dev and bot_cfg["bots"][bid].get("pulse_ring", True):
@@ -696,6 +936,8 @@ class Handler(BaseHTTPRequestHandler):
                 ring_idle_all()
             return {"ok": True}
         if path == "/api/hw/level":
+            if b.get("bot_id") in C.NPCS:
+                return {"ok": npc_light_level(b["bot_id"], b.get("level", 0))}
             dev = device_for_bot(b.get("bot_id"))
             return {"ok": bool(dev) and bridge.level(dev, b.get("level", 0))}
         if path == "/api/hw/raw":
@@ -743,15 +985,27 @@ class Handler(BaseHTTPRequestHandler):
         return {"ok": True, "keys": self._settings()["keys"]}
 
 
+class GameHTTPServer(ThreadingHTTPServer):
+    # On Windows, SO_REUSEADDR lets a SECOND server bind the same port silently (2026-11-24: two game windows ran
+    # at once; the first held the bots' USB ports, the page talked to the second, and setting a bot on a card did
+    # nothing). Without it a second start fails at once, before it touches the bots.
+    allow_reuse_address = os.name != "nt"
+    daemon_threads = True
+
+
 def main():
-    bridge.start()
-    srv = ThreadingHTTPServer((HOST, PORT), Handler)
-    srv.daemon_threads = True
     try:   # Windows consoles may not be UTF-8; never crash on a printed symbol
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
         pass
+    try:
+        srv = GameHTTPServer((HOST, PORT), Handler)       # the web port first: only one game may run
+    except OSError:
+        print(f"\nThe game is already running (port {PORT} is in use). Close the other game window first,\n"
+              f"or just open http://localhost:{PORT} in Chrome.\n")
+        sys.exit(1)
+    bridge.start()
     print(f"Who Stole the Moon? → http://localhost:{PORT}   bot debug page → http://localhost:{PORT}/bots")
     print(f"  model={D.MODEL}  claude={'on' if os.environ.get('ANTHROPIC_API_KEY') else 'OFF (template lines)'}"
           f"  elevenlabs={'on' if os.environ.get('ELEVENLABS_API_KEY') else 'OFF (browser voices)'}"

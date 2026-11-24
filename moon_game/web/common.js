@@ -36,6 +36,8 @@ const Speech = {
   cancel() {
     this.job++;
     if (this.audio) { try { this.audio.pause(); } catch (e) {} this.audio = null; }
+    if (this.sfxAudio) { try { this.sfxAudio.pause(); } catch (e) {} this.sfxAudio = null; }
+    if (this._ttsCache) this._ttsCache.clear();      // voices fetched ahead for lines that won't play now
     if (window.speechSynthesis) speechSynthesis.cancel();
     this._setSpeaker(null);
   },
@@ -72,18 +74,29 @@ const Speech = {
     }
   },
 
+  // A line's voice is fetched as soon as its text is known (see run), so it is ready when its turn comes
+  _ttsCache: new Map(),
+  prefetchTts(speaker, text) {
+    const key = speaker + "\n" + text;
+    if (!this._ttsCache.has(key)) {
+      this._ttsCache.set(key, fetch("/api/tts", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ speaker, text }) })
+        .then(async (r) => r.ok ? { blob: await r.blob() } : { error: ((await r.json().catch(() => ({}))).error) || "ElevenLabs voice failed" })
+        .catch(() => ({ error: null })));
+      if (this._ttsCache.size > 12) this._ttsCache.delete(this._ttsCache.keys().next().value);
+    }
+    return this._ttsCache.get(key);
+  },
+
   async _eleven(speaker, text, job) {
-    let r;
-    try { r = await fetch("/api/tts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ speaker, text }) }); }
-    catch (e) { return false; }
-    if (!r.ok) {
-      let msg = "ElevenLabs voice failed";
-      try { msg = (await r.json()).error || msg; } catch (e) {}
-      this.onTtsError(speaker, msg);
+    const got = await this.prefetchTts(speaker, text);
+    this._ttsCache.delete(speaker + "\n" + text);
+    if (!got.blob) {
+      if (got.error) this.onTtsError(speaker, got.error);
       return false;
     }
     this.ttsOk = true;
-    const blob = await r.blob();
+    const blob = got.blob;
     if (job !== this.job) return true;
     const url = URL.createObjectURL(blob);
     const a = new Audio(url);
@@ -98,20 +111,24 @@ const Speech = {
       src.connect(analyser); analyser.connect(this.ctx.destination);
       data = new Uint8Array(analyser.fftSize);
     } catch (e) { analyser = null; }
+    this.peak = 6;
     return new Promise((resolve) => {
       let raf;
       const tick = () => {
         if (analyser) {
           analyser.getByteTimeDomainData(data);
           let s = 0; for (const v of data) s += (v - 128) * (v - 128);
-          const level = Math.min(100, Math.sqrt(s / data.length) * 2.2);
+          const raw = Math.sqrt(s / data.length);
+          // Auto-gain: quiet and loud voices both swing the ring from dark to full between words
+          // (a fixed scale left quiet voices barely flickering on the bots).
+          this.peak = Math.max(this.peak * 0.997, raw, 6);
+          const level = raw < 1.5 ? 0 : Math.min(100, (raw / this.peak) * 115);
           document.dispatchEvent(new CustomEvent("mouth", { detail: { speaker, level } }));
-          const now = performance.now();
-          if (speaker !== "narrator" && now - this.lastLevelSent > 120) { this.lastLevelSent = now; api("/api/hw/level", { bot_id: speaker, level }).catch(() => {}); }
+          this._ringLevel(speaker, level);
         }
         raf = requestAnimationFrame(tick);
       };
-      const done = () => { cancelAnimationFrame(raf); URL.revokeObjectURL(url); document.dispatchEvent(new CustomEvent("mouth", { detail: { speaker, level: 0 } })); resolve(true); };
+      const done = () => { cancelAnimationFrame(raf); URL.revokeObjectURL(url); document.dispatchEvent(new CustomEvent("mouth", { detail: { speaker, level: 0 } })); this._ringLevel(speaker, 0, true); resolve(true); };
       a.onended = done; a.onerror = done; a.onpause = done;
       a.play().then(tick).catch((e) => {
         if (e && e.name === "NotAllowedError") this.onTtsError(speaker, "the browser blocked sound. Click anywhere on the page once to allow it.");
@@ -120,18 +137,49 @@ const Speech = {
     });
   },
 
+  // How loud a partner is speaking → its NeoPixel ring; a resident (ben / iris / nora) → their LED on the
+  // NPC lights board (about 11 updates a second; always the final 0)
+  _ringLevel(speaker, level, force) {
+    if (!/^(bot_|ben$|iris$|nora$)/.test(speaker)) return;
+    const now = performance.now();
+    if (!force && now - this.lastLevelSent < 90) return;
+    this.lastLevelSent = now;
+    api("/api/hw/level", { bot_id: speaker, level: Math.round(level) }).catch(() => {});
+  },
+
+  genders: {},             // speaker -> "male" | "female", set by the page from /api/content
+
+  // Browser stand-in voice of the speaker's gender (playtest: the Detective got a woman's voice)
+  _pickVoice(speaker) {
+    const all = speechSynthesis.getVoices().filter((v) => v.lang.startsWith(this.lang === "zh" ? "zh" : "en"));
+    if (!all.length) return null;
+    const FEMALE = /female|zira|aria|jenny|hazel|susan|samantha|victoria|karen|moira|tessa|fiona|libby|sonia|michelle|emma|ava|allison|natasha|clara|google us english/i;
+    const MALE = /\bmale\b|david|mark|guy|george|ryan|daniel|alex|fred|thomas|oliver|arthur|christopher|eric|roger|james|william|liam/i;
+    const want = this.genders[speaker];
+    const pool = want === "female" ? all.filter((v) => FEMALE.test(v.name))
+      : want === "male" ? all.filter((v) => MALE.test(v.name) && !/female/i.test(v.name)) : all;
+    const list = pool.length ? pool : all;
+    const order = ["narrator", "bot_1", "bot_2", "bot_3", "ben", "iris", "nora"].filter((s) => this.genders[s] === want);
+    const idx = Math.max(0, order.indexOf(speaker));
+    return list[idx % list.length];
+  },
+
   _browser(speaker, text, job) {
     if (!window.speechSynthesis) return new Promise((r) => setTimeout(r, Math.min(6000, text.length * 120)));
     return new Promise((resolve) => {
       const u = new SpeechSynthesisUtterance(text);
       u.lang = this.lang === "zh" ? "zh-CN" : "en-US";
-      const voices = speechSynthesis.getVoices().filter((v) => v.lang.startsWith(this.lang === "zh" ? "zh" : "en"));
-      const idx = { narrator: 0, bot_1: 1, bot_2: 2, bot_3: 3, bot_4: 4, ben: 5, iris: 6, nora: 7 }[speaker] || 0;
-      if (voices.length) u.voice = voices[idx % voices.length];
-      u.pitch = { narrator: 1, bot_1: 0.9, bot_2: 1.3, bot_3: 1.1, bot_4: 0.7, ben: 0.8, iris: 1.2, nora: 1.4 }[speaker] || 1;
+      const voice = this._pickVoice(speaker);
+      if (voice) u.voice = voice;
+      u.pitch = { narrator: 1, bot_1: 0.9, bot_2: 1.2, bot_3: 1.1, ben: 0.85, iris: 1.1, nora: 1.3 }[speaker] || 1;
       u.rate = 1.05;
-      let flap = setInterval(() => document.dispatchEvent(new CustomEvent("mouth", { detail: { speaker, level: 30 + Math.random() * 50 } })), 120);
-      let fin = false; const done = () => { if (fin) return; fin = true; clearInterval(flap); clearInterval(guard); document.dispatchEvent(new CustomEvent("mouth", { detail: { speaker, level: 0 } })); resolve(); };
+      // No audio to measure here: the face and the bot's ring flicker in a speech-like rhythm instead
+      let flap = setInterval(() => {
+        const level = Math.random() < 0.25 ? 0 : 35 + Math.random() * 65;
+        document.dispatchEvent(new CustomEvent("mouth", { detail: { speaker, level } }));
+        this._ringLevel(speaker, level);
+      }, 120);
+      let fin = false; const done = () => { if (fin) return; fin = true; clearInterval(flap); clearInterval(guard); document.dispatchEvent(new CustomEvent("mouth", { detail: { speaker, level: 0 } })); this._ringLevel(speaker, 0, true); resolve(); };
       u.onend = done; u.onerror = done;
       const deadline = Date.now() + 4000 + text.length * 300;   // some browsers never fire onend
       const guard = setInterval(() => { if (job !== this.job || Date.now() > deadline) { clearInterval(guard); speechSynthesis.cancel(); done(); } }, 200);
@@ -139,47 +187,56 @@ const Speech = {
     });
   },
 
-  // Run a server script: fetch each line in order (the next one is requested while the
-  // current one plays), show it, speak it. Returns "done" or "cancelled".
-  // Three knocks on a wooden door, synthesised (no audio file needed). Each knock is a short
-  // burst of filtered noise (the "tock") plus a 220-330 Hz body, so laptop speakers can play it.
-  async knock() {
-    this.onLine("narrator", "*knock knock knock*", "sfx");
-    try {
-      this.ctx = this.ctx || new (window.AudioContext || window.webkitAudioContext)();
-      const ctx = this.ctx;
-      if (ctx.state === "suspended") await ctx.resume();
-      const t0 = ctx.currentTime + 0.05;
-      const noise = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.08), ctx.sampleRate);
-      const d = noise.getChannelData(0);
-      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3);
-      [0, 0.24, 0.48].forEach((dt, k) => {
-        const t = t0 + dt;
-        const n = ctx.createBufferSource(); n.buffer = noise;
-        const bp = ctx.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = 900 - k * 60; bp.Q.value = 1.2;
-        const ng = ctx.createGain(); ng.gain.value = 1.6;
-        n.connect(bp); bp.connect(ng); ng.connect(ctx.destination); n.start(t);
-        const o = ctx.createOscillator(), og = ctx.createGain();
-        o.type = "sine"; o.frequency.setValueAtTime(330 - k * 20, t); o.frequency.exponentialRampToValueAtTime(220, t + 0.09);
-        og.gain.setValueAtTime(0.0001, t); og.gain.exponentialRampToValueAtTime(0.7, t + 0.004);
-        og.gain.exponentialRampToValueAtTime(0.0001, t + 0.13);
-        o.connect(og); og.connect(ctx.destination); o.start(t); o.stop(t + 0.15);
-      });
-    } catch (e) {}
-    await new Promise((r) => setTimeout(r, 1100));
+  // Recorded sound effects in web/sfx/, each played once; the script waits until it has finished
+  // (the resident only speaks after the door has opened).
+  SFX: { knock: "*knock knock knock*", door_open: "*the door opens*", door_close: "*the door closes*" },
+  // Files that aren't .mp3 (door_close.wav is a generated stand-in until the author supplies a recording;
+  // drop the entry when door_close.mp3 arrives)
+  SFX_FILE: { door_close: "door_close.wav" },
+
+  sfx(name, job = this.job) {
+    if (this.SFX[name]) this.onLine("narrator", this.SFX[name], "sfx");
+    return new Promise((resolve) => {
+      const a = new Audio(`/web/sfx/${this.SFX_FILE[name] || name + ".mp3"}`);
+      this.sfxAudio = a;
+      let fin = false;
+      const done = () => { if (fin) return; fin = true; clearInterval(guard); resolve(); };
+      a.onended = done; a.onerror = done;
+      // never hang the script: give up after 6 s, or as soon as the script is cancelled
+      const deadline = Date.now() + 6000;
+      const guard = setInterval(() => { if (job !== this.job || Date.now() > deadline) { try { a.pause(); } catch (e) {} done(); } }, 150);
+      a.play().catch(done);
+    });
   },
 
+  // Run a server script: show and speak each line in order. Lines are prepared up to LOOKAHEAD ahead of
+  // the one being spoken, strictly one after another (each sees the lines before it), and each line's
+  // voice is fetched as soon as its text arrives (playtest: long silences waiting for Claude + ElevenLabs).
+  LOOKAHEAD: 3,
   async run(script) {
     this.cancel();
     const job = this.job;
     const items = script.items || [];
-    const fetchLine = (it) => it.kind === "sfx" ? Promise.resolve({ sfx: it.sfx }) : api("/api/line", { script_id: script.id, item: it });
-    let next = items.length ? fetchLine(items[0]) : null;
+    const results = [];
+    let chain = Promise.resolve();
+    const fetchLine = (i) => {
+      const it = items[i];
+      chain = chain.then(() => job !== this.job ? { cancelled: true }
+        : it.kind === "sfx" ? { sfx: it.sfx } : api("/api/line", { script_id: script.id, item: { ...it, _i: i } }).catch(() => null));
+      results[i] = chain.then((res) => {
+        if (res && res.text && !res.cancelled && this.ttsOk !== false && !this.muted[it.speaker] && job === this.job)
+          this.prefetchTts(it.speaker, res.text);
+        return res;
+      });
+    };
+    let queued = 0;
+    const fill = (upTo) => { while (queued < items.length && queued <= upTo) fetchLine(queued++); };
     for (let i = 0; i < items.length; i++) {
-      const res = await next;
+      fill(i + this.LOOKAHEAD);
+      this.runScript = script; this.runIndex = i;      // where a pause leaves off (see game.js pauseDiscussion)
+      const res = await results[i];
       if (job !== this.job) return "cancelled";
-      next = i + 1 < items.length ? fetchLine(items[i + 1]) : null;
-      if (res && res.sfx === "knock") { await this.knock(); continue; }
+      if (res && res.sfx) { await this.sfx(res.sfx, job); if (job !== this.job) return "cancelled"; continue; }
       if (!res || res.cancelled || !res.text) continue;
       this.onLine(items[i].speaker, res.text, res.source);
       await this.say(items[i].speaker, res.text, job);
@@ -203,7 +260,7 @@ const SR_ERRORS = {
   "not-allowed": "The microphone is blocked. Click the camera/mic icon in the address bar, allow the microphone for this page, then try again.",
   "service-not-allowed": "This browser won't do speech recognition here. Use Chrome, or type your question.",
   "audio-capture": "No microphone was found. Check that one is connected.",
-  "network": "Speech recognition needs an internet connection. Check the network, or type your question.",
+  "network": "Chrome's speech recognition can't reach Google's speech service from this network. Open the game in Microsoft Edge instead (its speech recognition works here), or type your question.",
   "no-speech": "I didn't hear anything. Press the mic, speak, then press it again.",
 };
 
@@ -211,12 +268,15 @@ const Recorder = {
   active: false,
   rec: null,
   media: null,
-  chunks: [],
+  pcm: [],
   finalText: "",
+  // "browser": Chrome/Edge's online recognition; "server": WAV recorded here and turned into text by the
+  // game server (offline Vosk when set up, else ElevenLabs). The page switches to "server" when the
+  // server says local recognition is ready (Windows playtest: the online services gave nothing back).
   engine: (SR_CLASS && IS_CHROMIUM) ? "browser" : "server",
   onState: () => {},
   onInterim: () => {},
-  supported: !!(SR_CLASS || (navigator.mediaDevices && window.MediaRecorder)),
+  supported: !!(SR_CLASS || (navigator.mediaDevices && (window.AudioContext || window.webkitAudioContext))),
 
   start(lang) {
     if (!this.supported) return false;
@@ -234,7 +294,7 @@ const Recorder = {
       rec.onend = () => this.onState(false, this.finalText.trim(), this.error && SR_ERRORS[this.error]);
       try { rec.stop(); } catch (e) { this.onState(false, this.finalText.trim()); }
     } else if (this.media) {
-      try { this.media.stop(); } catch (e) { this.onState(false, "", "The recording could not be stopped."); }
+      this._finishServer();
     }
   },
 
@@ -268,38 +328,108 @@ const Recorder = {
   async _startServer() {
     let stream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     } catch (e) {
       this.onState(false, "", SR_ERRORS["not-allowed"]);
       return false;
     }
-    this.chunks = [];
-    this.media = new MediaRecorder(stream);
-    this.media.ondataavailable = (e) => { if (e.data && e.data.size) this.chunks.push(e.data); };
-    this.media.onstop = async () => {
-      stream.getTracks().forEach((t) => t.stop());
-      const blob = new Blob(this.chunks, { type: this.media.mimeType || "audio/webm" });
-      this.onInterim("Turning your words into text…");
-      let text = "", reason = null;
-      try {
-        const r = await fetch("/api/stt", { method: "POST", headers: { "Content-Type": blob.type }, body: blob });
-        const j = await r.json();
-        if (r.ok) text = j.text || "";
-        else reason = j.error === "missing_permission"
-          ? "Voice input needs the 'Speech to Text' permission on your ElevenLabs API key (or use Chrome). For now, type your question."
-          : j.error === "no_key" ? "Voice input needs an ElevenLabs key (Bot console → API keys), or use Chrome."
-          : j.error === "too_short" ? SR_ERRORS["no-speech"] : "Voice input failed: " + j.error;
-      } catch (e) { reason = "Voice input failed: the game server didn't answer."; }
-      if (!text && !reason) reason = SR_ERRORS["no-speech"];
-      this.onState(false, text, reason);
+    // Raw samples straight from the microphone (no codec), so the server gets a plain WAV file
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = ctx.createMediaStreamSource(stream);
+    const proc = ctx.createScriptProcessor(4096, 1, 1);
+    this.pcm = [];
+    this.peak = 0;
+    let shown = 0;
+    proc.onaudioprocess = (e) => {
+      if (!this.active) return;
+      const d = e.inputBuffer.getChannelData(0);
+      this.pcm.push(new Float32Array(d));
+      let s = 0; for (let i = 0; i < d.length; i++) s += d[i] * d[i];
+      const rms = Math.sqrt(s / d.length);
+      this.peak = Math.max(this.peak, rms);
+      const now = performance.now();
+      if (now - shown > 120) {
+        shown = now;
+        const bars = Math.min(12, Math.round(rms * 120));
+        this.onInterim("Listening… " + "▮".repeat(bars) + "▯".repeat(12 - bars) + "  (press the mic again when you're done)");
+      }
     };
-    this.media.start();
+    src.connect(proc);
+    proc.connect(ctx.destination);      // a ScriptProcessor only runs while connected; its output is silent
+    this.media = { stream, ctx, src, proc, rate: ctx.sampleRate };
     this.active = true;
     this.onInterim("Listening… press the mic again when you're done.");
     this.onState(true);
     return true;
   },
+
+  async _finishServer() {
+    const m = this.media;
+    this.media = null;
+    try { m.proc.disconnect(); m.src.disconnect(); } catch (e) {}
+    m.stream.getTracks().forEach((t) => t.stop());
+    m.ctx.close().catch(() => {});
+    if (this.peak < 0.004) {
+      this.onState(false, "", "The microphone only picked up silence. In Windows Settings → System → Sound → Input, check the microphone and its volume, then try again.");
+      return;
+    }
+    this.onInterim("Turning your words into text…");
+    const wav = encodeWav(this.pcm, m.rate, 16000);
+    let text = "", reason = null;
+    try {
+      const r = await fetch("/api/stt", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: wav });
+      const j = await r.json();
+      if (r.ok) text = j.text || "";
+      else reason = j.error === "missing_permission"
+        ? "Voice input isn't set up on this computer yet (run setup_voice.py), and the ElevenLabs key has no 'Speech to Text' permission. For now, type your question."
+        : j.error === "no_key" ? "Voice input isn't set up on this computer yet (run setup_voice.py). For now, type your question."
+        : j.error === "too_short" ? SR_ERRORS["no-speech"] : "Voice input failed: " + j.error;
+    } catch (e) { reason = "Voice input failed: the game server didn't answer."; }
+    if (!text && !reason) reason = "I heard you, but couldn't make out any words. Speak a little closer to the microphone and try again.";
+    this.onState(false, text, reason);
+  },
 };
+
+// Float samples at `rate` → 16-bit mono WAV at `outRate` (averaging down-sampler: speech only needs 16 kHz)
+function encodeWav(chunks, rate, outRate) {
+  const n = chunks.reduce((a, c) => a + c.length, 0);
+  const all = new Float32Array(n);
+  let o = 0; for (const c of chunks) { all.set(c, o); o += c.length; }
+  const ratio = rate / outRate, len = Math.floor(n / ratio);
+  const buf = new ArrayBuffer(44 + len * 2), v = new DataView(buf);
+  const str = (p, s) => { for (let i = 0; i < s.length; i++) v.setUint8(p + i, s.charCodeAt(i)); };
+  str(0, "RIFF"); v.setUint32(4, 36 + len * 2, true); str(8, "WAVE"); str(12, "fmt ");
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, outRate, true);
+  v.setUint32(28, outRate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, "data"); v.setUint32(40, len * 2, true);
+  for (let i = 0; i < len; i++) {
+    const a = Math.floor(i * ratio), b = Math.min(n, Math.floor((i + 1) * ratio));
+    let s = 0; for (let j = a; j < b; j++) s += all[j];
+    const x = Math.max(-1, Math.min(1, s / Math.max(1, b - a)));
+    v.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7fff, true);
+  }
+  return new Blob([buf], { type: "audio/wav" });
+}
+
+// A looping background sound whose level can go above the file's own loudness (1 = as recorded, up to 3):
+// played through a Web Audio gain, since an <audio> element's volume stops at 100%.
+function loopSound(name) {
+  const a = new Audio(`/web/sfx/${name}.mp3`);
+  a.loop = true;
+  const node = { audio: a, gain: null, level: 0 };
+  try {
+    Speech.ctx = Speech.ctx || new (window.AudioContext || window.webkitAudioContext)();
+    if (Speech.ctx.state === "suspended") Speech.ctx.resume();
+    const src = Speech.ctx.createMediaElementSource(a);
+    node.gain = Speech.ctx.createGain();
+    node.gain.gain.value = 0;
+    src.connect(node.gain);
+    node.gain.connect(Speech.ctx.destination);
+  } catch (e) { a.volume = 0; }
+  node.set = (v) => { node.level = v; if (node.gain) node.gain.gain.value = v; else a.volume = Math.min(1, v); };
+  node.play = () => { if (Speech.ctx && Speech.ctx.state === "suspended") Speech.ctx.resume(); return a.play().catch(() => {}); };
+  node.stop = () => { a.pause(); };
+  return node;
+}
 
 function connectEvents(handler) {
   let es;

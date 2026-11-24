@@ -5,3 +5,4 @@ __pycache__/
 data/game_state.json
 data/logs/
 data/*.log
+models/

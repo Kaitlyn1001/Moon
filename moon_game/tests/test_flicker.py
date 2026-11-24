@@ -15,6 +15,7 @@ from game.hardware import HardwareBridge, Board         # noqa: E402
 from test_serial_bridge import FakeBoard, wait_for      # noqa: E402
 
 
+@unittest.skipUnless(hasattr(os, "openpty"), "needs a Unix pseudo-terminal (not available on Windows)")
 class FlickerTest(unittest.TestCase):
     def test_flicker_on_a_door_card_knocks_once(self):
         tmp = tempfile.mkdtemp()

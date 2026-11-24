@@ -57,22 +57,59 @@ Speech.onTtsError = (speaker, msg) => {
   const now = Date.now();
   if (now - (Speech._lastTtsWarn || 0) > 8000) { Speech._lastTtsWarn = now; toast("⚠ Browser voice used instead of ElevenLabs — " + msg, 9000); }
 };
-Speech.onSpeaker = (s) => { $("#stageAv").classList.toggle("on", !!s); renderPartners(); };
+Speech.onSpeaker = (s) => { $("#stageAv").classList.toggle("on", !!s); renderPartners(); updateAmbience(); };
+
+// ------------------------------------------------------------------ background sounds
+// While the partner is out with the player at one of these places, its sound loops; it fades out when
+// they come back to the square. Levels (normal, and while someone speaks) are set in the Bot console →
+// Background sounds; the player's recording always silences it.
+const AMBIENT = { garden: "garden" };
+const amb = { name: null, cur: null, fading: [], target: 0,
+              cfg: { garden: { volume: 1, under_speech: 0.4 } } };
+
+function updateAmbience() {
+  let want = null;
+  if (S && isController && ["investigation", "final_discussion"].includes(S.phase) && S.away_bot)
+    want = AMBIENT[S.bots[S.away_bot].location] || null;
+  if (want !== amb.name) {
+    if (amb.cur) amb.fading.push(amb.cur);
+    amb.cur = null;
+    amb.name = want;
+    if (want) {
+      amb.cur = loopSound(want);
+      amb.cur.play();                    // blocked until the page has been clicked once: retried below
+    }
+  }
+  const c = amb.cfg[amb.name] || { volume: 0, under_speech: 0 };
+  amb.target = Recorder.active ? 0 : (Speech.speaking ? c.under_speech : c.volume);
+}
+
+setInterval(() => {                     // gentle fades (about a second from silent to full)
+  const step = 0.05;
+  if (amb.cur) amb.cur.set(Math.max(0, amb.cur.level + Math.max(-step, Math.min(step, amb.target - amb.cur.level))));
+  amb.fading = amb.fading.filter((n) => {
+    n.set(Math.max(0, n.level - step));
+    if (n.level > 0) return true;
+    n.stop();
+    return false;
+  });
+}, 50);
+document.addEventListener("pointerdown", () => { if (amb.cur && amb.cur.audio.paused) amb.cur.play(); });
 
 async function refresh() {
   S = await api("/api/state");
   Speech.lang = S.language;
   render();
 }
-async function loadContent() { K = await api("/api/content"); }
+async function loadContent() { K = await api("/api/content"); Speech.genders = K.voice_gender || {}; }
 
 // ------------------------------------------------------------------ rendering
 function render() {
   if (!S || !K) return;
   $("#phase").textContent = PHASES[S.phase] || S.phase;
-  $("#moves").textContent = S.moves_remaining;
+  $("#moves").textContent = `${S.places_searched}/${S.places_total}`;
   renderTripBar();
-  $("#pips").innerHTML = Array.from({ length: S.total_moves }, (_, i) => `<span class="pip ${i < S.moves_remaining ? "" : "used"}"></span>`).join("");
+  $("#pips").innerHTML = Array.from({ length: S.places_total }, (_, i) => `<span class="pip ${i < S.places_searched ? "" : "used"}"></span>`).join("");
   $("#btnPause").textContent = S.paused ? "Resume" : "Pause";
   $("#pausedBanner").classList.toggle("hidden", !S.paused);
   $("#setup").classList.toggle("hidden", S.phase !== "setup");
@@ -83,13 +120,15 @@ function render() {
   // An open door: questions go to the resident, two per visit
   const v = S.visit;
   $("#visitBanner").classList.toggle("hidden", !v);
-  if (v) $("#visitText").innerHTML = `<b>At ${esc(v.npc_name)}'s door with ${esc(speakerName(v.bot_id))}.</b> Ask ${esc(v.npc_name)} below — ${v.questions_left} question${v.questions_left === 1 ? "" : "s"} left. Start with a partner's name to talk to them instead.`;
+  if (v) $("#visitText").innerHTML = `<b>At ${esc(v.npc_name)}'s door with ${esc(speakerName(v.bot_id))}.</b> Ask ${esc(v.npc_name)} below — ${v.questions_left} question${v.questions_left === 1 ? "" : "s"} left. Stuck? Ask ${esc(speakerName(v.bot_id))} to ask one ("you ask ${esc(v.npc_name)}"), or start with a partner's name to talk to them instead.`;
+  $("#visitChoice").classList.toggle("hidden", !(v && !v.choice && !runningScript));
   $("#askTarget").classList.toggle("hidden", !!v);
-  $("#txt").placeholder = v ? `Ask ${v.npc_name} something…` : "Type a question if voice isn't working…";
+  $("#txt").placeholder = v ? `Hold Space to ask ${v.npc_name}, or type here…` : "Hold Space to talk, or type a question here…";
   $("#btnSubmit").disabled = !S.can_submit || S.reporting;
   $("#reportingHint").classList.toggle("hidden", !S.reporting);
   $("#huddleBanner").classList.toggle("hidden", !(S.huddle_wait && !runningScript && !asking));
   $("#thinkingBanner").classList.toggle("hidden", !asking);
+  $("#pausedTalkBanner").classList.toggle("hidden", !(paused && !runningScript && !asking));
   $("#btnRec").classList.toggle("live", Recorder.active && recTarget === "ask");
   $("#ansRec").classList.toggle("live", Recorder.active && recTarget === "answer");
   const rb = $("#restored");
@@ -100,7 +139,7 @@ function render() {
     rb.classList.remove("hidden");
     $("#restoredOk").onclick = async () => { await api("/api/game/restored_ok", {}); refresh(); };
   } else rb.classList.add("hidden");
-  renderPartners(); renderEvidence(); renderResult(); renderDev();
+  renderPartners(); renderEvidence(); renderResult(); renderDev(); updateAmbience();
   if (S.pending_confirm) showConfirm(S.pending_confirm); else $("#confirmModal").classList.add("hidden");
   $("#answerModal").classList.toggle("hidden", S.phase !== "answer_confirmation");
   if (S.phase !== "answer_confirmation") answerFormReady = false;
@@ -120,11 +159,15 @@ function renderPartners() {
   const visited = new Set(S.visited);
   $("#partners").innerHTML = Object.keys(S.bots).map((b) => {
     const d = deviceInfo(b), c = K.bots[b].color;
-    const away = Object.keys(S.bots).find((o) => S.bots[o].location !== "square");
-    const dests = S.bots[b].location !== "square"
-      ? `<span class="chip go">Out with you · bring back to the Town Square</span>`
-      : (away ? `<span class="chip done">Waiting at the square</span>`
-              : S.bots[b].legal_destinations.map((x) => `<span class="chip ${visited.has(x) ? "done" : ""}">${esc(placeName(x))}</span>`).join(""));
+    const out = S.bots[b].location !== "square";
+    const nOut = Object.values(S.bots).filter((x) => x.location !== "square").length;
+    const roads = S.bots[b].legal_destinations.filter((x) => x !== "square")
+      .map((x) => `<span class="chip ${visited.has(x) ? "done" : ""}">${esc(placeName(x))}</span>`).join("");
+    let dests;
+    if (!out) dests = nOut >= K.max_out ? `<span class="chip done">At the square · ${K.max_out} partners already out</span>` : roads;
+    else if (S.bots[b].tired) dests = `<span class="chip done">Resting</span><button class="mini" data-goto="${b}">Go back to them</button>`;
+    else if (S.active === b) dests = `<span class="chip go">With you</span>` + roads;
+    else dests = `<span class="chip">Waiting for you</span><button class="mini" data-goto="${b}">Go back to them</button>`;
     return `<div class="partner ${b === S.selected_bot_id ? "sel" : ""}" data-bot="${b}" style="--c:${c}">
       <div class="ringav small ${Speech.speaking === b ? "on" : ""}" style="--c:${c}"><div class="core">${esc(initialOf(b))}</div></div>
       <div>
@@ -136,24 +179,37 @@ function renderPartners() {
       </div></div>`;
   }).join("");
   $$("#partners .partner").forEach((el) => el.onclick = async () => { await api("/api/select", { bot_id: el.dataset.bot }); refresh(); });
+  // Going back to a partner who is out (same as patting it on the table); its line arrives as a "focus" event
+  $$("#partners [data-goto]").forEach((el) => el.onclick = async (e) => {
+    e.stopPropagation();
+    const r = await api("/api/focus", { bot_id: el.dataset.goto });
+    if (!r.ok && r.message) toast(r.message);
+  });
   const tgt = $("#askTarget"), cur = tgt.value;
   tgt.innerHTML = `<option value="">Ask: selected partner</option>` + Object.keys(S.bots).map((b) => `<option value="${b}">Ask: ${esc(K.bots[b].name)}</option>`).join("");
   tgt.value = cur;
 }
 
 function renderTripBar() {
-  const left = S.moves_remaining, total = S.total_moves;
-  $("#tripLeft").textContent = left;
+  const n = S.places_searched, total = S.places_total;
+  $("#tripLeft").textContent = n;
   $("#tripTotal").textContent = total;
-  $("#tripPips").innerHTML = Array.from({ length: total }, (_, i) => `<span class="pip ${i < left ? "" : "used"}"></span>`).join("");
+  $("#tripPips").innerHTML = Array.from({ length: total }, (_, i) => `<span class="pip ${i < n ? "" : "used"}"></span>`).join("");
   const bar = $("#tripBar");
   bar.classList.toggle("hidden", !["investigation", "final_discussion", "answer_confirmation"].includes(S.phase));
-  bar.classList.toggle("low", left <= 2);
+  bar.classList.toggle("low", !!S.time_warning);
+  const out = Object.keys(S.bots).filter((b) => S.bots[b].location !== "square");
+  const where = (b) => `<b>${esc(speakerName(b))}</b> at the <b>${esc(placeName(S.bots[b].location))}</b>${S.bots[b].tired ? " (resting)" : ""}`;
   let now;
-  if (S.away_bot) now = `<b>${esc(speakerName(S.away_bot))}</b> is out with you at the <b>${esc(placeName(S.bots[S.away_bot].location))}</b>. Set them back on the Town Square when you're done.`;
-  else if (S.huddle_wait) now = "<b>Your turn:</b> tell the team what you think (or press Skip). Then they'll decide who goes next.";
-  else if (left <= 0) now = "No trips left. Talk it over, then submit your conclusion.";
-  else now = `Everyone is at the Town Square. Choose <b>one</b> partner and set them down where you want to search.`;
+  if (S.huddle_wait) now = "<b>Your turn:</b> tell the team what you think (or press Skip). Then they'll decide what's next.";
+  else if (S.active) {
+    now = `You're with ${where(S.active)}.`;
+    const other = out.find((b) => b !== S.active);
+    if (other) now += ` Also out: ${where(other)} · shake them to go back to them.`;
+  } else if (out.length) now = `You're at the Town Square. Out investigating: ${out.map(where).join(", ")} · shake one to go back to them, or send someone else out.`;
+  else now = `Everyone is at the Town Square. Set a partner down where you want to search.`;
+  if (S.time_up) now += " <b>The festival is about to begin: time to decide.</b>";
+  else if (S.time_warning) now += " <b>The festival starts soon.</b>";
   $("#tripNow").innerHTML = now;
 }
 
@@ -169,9 +225,9 @@ function renderEvidence() {
   $("#caseCount").textContent = `${got.size} of ${K.evidence_ids.length} clues`;
   $("#evidence").innerHTML = K.evidence_ids.map((id) => {
     const e = got.get(id);
-    if (!e) return `<div class="clue locked"><div class="top"><span class="id">${id}</span><span class="title">Not investigated yet</span><span class="place">${esc(placeName(K.evidence_places[id]))}</span></div></div>`;
+    if (!e) return `<div class="clue locked"><div class="top"><span class="title">Not investigated yet</span><span class="place">${esc(placeName(K.evidence_places[id]))}</span></div></div>`;
     const by = e.found_by ? `Found by ${esc(e.found_by_name)} · trip ${e.move}` : "Known from the start";
-    return `<div class="clue ${lastUnlocked.size && !lastUnlocked.has(id) ? "fresh" : ""}"><div class="top"><span class="id">${id}</span><span class="title">${esc(e.title)}</span><span class="place">${esc(e.location_name)}</span></div>
+    return `<div class="clue ${lastUnlocked.size && !lastUnlocked.has(id) ? "fresh" : ""}"><div class="top"><span class="title">${esc(e.title)}</span><span class="place">${esc(e.location_name)}</span></div>
       <div class="text">${esc(e.text)}</div><div class="by">${by}</div>${huddleNotes(id)}</div>`;
   }).join("");
   lastUnlocked = new Set(got.keys());
@@ -182,7 +238,8 @@ function renderResult() {
   const r = S.result;
   if (!r) { card.classList.add("hidden"); return; }
   card.classList.remove("hidden");
-  const sub = r.who_ok ? "You named Nora, and the evidence backs you up."
+  const sub = r.by_confession ? "You confronted Nora with the photo and the bell tower log, and she confessed."
+    : r.who_ok ? "You named Nora, and the evidence backs you up."
     : `You named ${esc(r.who_name)}. It's an easy mistake: ${esc(r.who_name)} had a reason to look suspicious. Here is how the clues point to Nora.`;
   card.innerHTML = `<div class="verdict ${r.level}">${VERDICT[r.level]}</div><div class="small">${sub}</div>
     <div class="facts">
@@ -194,19 +251,72 @@ function renderResult() {
     ${r.answer.reason ? `<p class="small"><b>Your reasoning:</b> ${esc(r.answer.reason)}</p>` : ""}
     <h3>How the clues fit together</h3><ul class="reasoning">${r.reasoning.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
     <h3>What really happened</h3><ul class="timeline">${r.timeline.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
-    <p class="small"><b>Clues found:</b> ${r.found.map((e) => `${e} ${esc(r.evidence_titles[e])}`).join(" · ")}</p>
-    <p class="small"><b>Key clues missed:</b> ${r.missed_key.length ? r.missed_key.map((e) => `${e} ${esc(r.evidence_titles[e])}`).join(" · ") : "none"}</p>
+    <p class="small"><b>Clues found:</b> ${r.found.map((e) => esc(r.evidence_titles[e])).join(" · ")}</p>
+    <p class="small"><b>Key clues missed:</b> ${r.missed_key.length ? r.missed_key.map((e) => esc(r.evidence_titles[e])).join(" · ") : "none"}</p>
     ${r.nora_confessed ? `<p class="small">Nora confessed during your visit.</p>` : ""}
     <div class="row"><button class="primary" id="btnAgain">Play again</button></div>`;
   $("#btnAgain").onclick = newGame;
 }
 
+// ------------------------------------------------------------------ pausing a discussion
+// Shaking the partner who is talking (or Stop & pause) stops their voice and drops everything queued after
+// it, lines still being prepared included. The floor goes to the player; the mic is NOT opened.
+// "Continue discussion" lets the partners who hadn't spoken yet carry on with fresh lines; asking
+// something or the next trip simply starts a new response. Nothing in the game state changes.
+let paused = null;          // { script, from }: the interrupted script and the first line not yet played
+
+function pauseDiscussion() {
+  const script = runningScript || Speech.runScript;
+  if (script && Speech.runScript === script) {
+    paused = { script, from: (Speech.runIndex || 0) + 1 };
+    // lines prepared ahead but never heard are taken back out of the conversation record
+    api("/api/discussion/pause", { script_id: script.id, from: paused.from }).catch(() => {});
+  }
+  Speech.cancel();
+  render();
+}
+
+async function continueDiscussion() {
+  const p = paused;
+  paused = null;
+  render();
+  if (!p) return;
+  const r = await api("/api/discussion/continue", { items: p.script.items.slice(p.from), purpose: p.script.purpose, move: p.script.move });
+  if (!r.ok) { toast("There's nothing left in that discussion. Ask something, or set a partner down somewhere."); return; }
+  if (["move", "huddle", "huddle2", "huddle3", "finale"].includes(r.script.purpose)) playMove({ script: r.script });
+  else playScript(r.script).then(refresh);
+}
+
 // ------------------------------------------------------------------ scripts
 async function playScript(script) {
+  paused = null;            // any new response ends a pause
   runningScript = script;
   const outcome = await Speech.run(script);
   if (runningScript === script) runningScript = null;
+  if (paused) render();     // show "Discussion paused" as soon as the voice has stopped
+  if (outcome !== "cancelled" && !paused && ["npc", "visit_choice"].includes(script.purpose)) afterVisitTurn();
   return outcome;
+}
+
+// At a door the player chose who asks (author, 2026-11-24): "partner" = the partner asks both, "each" = the player
+// asks the first and the partner the second. When it's the partner's turn, it asks on its own.
+async function afterVisitTurn() {
+  await refresh();
+  const v = S && S.visit;
+  if (!v || !isController || v.questions_left <= 0) return;
+  if (v.choice === "partner" || (v.choice === "each" && v.asked >= 1)) {
+    asking = speakerName(v.bot_id);
+    $("#thinkingText").textContent = `${asking} is thinking…`;
+    render();
+    let r;
+    try { r = await api("/api/visit/partner_ask", {}); } finally { asking = null; render(); }
+    if (r && r.script) playScript(r.script).then(refresh);
+  }
+}
+
+async function chooseVisit(choice) {
+  const r = await api("/api/visit/choice", { choice });
+  if (r && r.script) playScript(r.script).then(refresh);
 }
 
 // Second half of the opening, after the player said their name: welcome, first clue, people, first question
@@ -218,10 +328,20 @@ async function finishIntro(script) {
 }
 
 async function playMove(res) {
-  await playScript(res.script);
+  const outcome = await playScript(res.script);
+  // Paused during the closing scene: the reveal waits for "Continue discussion" (any other pause still
+  // reports the move as done, so the next card always works)
+  if (outcome === "cancelled" && paused && paused.script === res.script && res.script.purpose === "finale") { refresh(); return; }
   // Whether finished or interrupted, the committed move stands; tell the master the report is over.
   const done = await api("/api/report_done", { move: res.script.move, client_id: CLIENT_ID });
   for (const t of done.narration || []) { addLog("narrator", t); setStage("narrator", t); await Speech.say("narrator", t); }
+  if (done.reveal && done.reveal.script) {
+    // Nora confessed and the team closed the case: straight on to the reveal
+    await refresh();
+    $("#resultCard").scrollIntoView({ behavior: "smooth" });
+    await playScript(done.reveal.script);
+    await api("/api/reveal_done", {});
+  }
   refresh();
 }
 
@@ -293,8 +413,9 @@ async function ask(text, botId) {
   Speech.cancel();
   addLog("player", text);
   const target = botId || $("#askTarget").value;
+  // Out on a trip, only the partner with the player answers
   const who = S && S.visit ? S.visit.npc_name
-    : (S && S.huddle_wait ? "The team" : speakerName(target || (S && S.away_bot) || (S && S.selected_bot_id) || "bot_1"));
+    : (S && S.huddle_wait ? "The team" : speakerName((S && S.away_bot) || target || (S && S.selected_bot_id) || "bot_1"));
   asking = who;
   $("#thinkingText").textContent = `${who} is thinking…`;
   render();
@@ -316,7 +437,7 @@ async function ask(text, botId) {
   if (r.suggest_submit) { openAnswer(); return; }
   if (r.script) {
     if (r.script.purpose === "intro2") { await finishIntro(r.script); return; }
-    if (r.script.purpose === "huddle2") { S.huddle_wait = false; render(); refresh(); playMove({ script: r.script }); return; }
+    if (["huddle2", "huddle3"].includes(r.script.purpose)) { S.huddle_wait = false; render(); refresh(); playMove({ script: r.script }); return; }
     playScript(r.script).then(refresh);
   }
 }
@@ -339,9 +460,30 @@ async function toggleRec(target, botOverride) {
   Recorder.botOverride = botOverride || null;
   Speech.cancel();                       // stop bot audio and drop queued lines
   await api("/api/interrupt", {});
-  Recorder.start(S.language);
+  await Recorder.start(S.language);
   render();
 }
+
+// Hold Space to talk: recording starts when Space goes down and ends when it is released.
+// (Not while typing in a text box, where Space is just a space.)
+let spaceHeld = false;
+const typingIn = (el) => el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
+document.addEventListener("keydown", async (e) => {
+  if (e.code !== "Space" || typingIn(e.target)) return;
+  e.preventDefault();                    // no page scroll, no "click" on a focused button
+  if (e.repeat || spaceHeld) return;
+  if (document.activeElement && document.activeElement.tagName === "BUTTON") document.activeElement.blur();
+  if (Recorder.active || !S || !isController) return;
+  spaceHeld = true;
+  await toggleRec(S.phase === "answer_confirmation" ? "answer" : "ask");
+  if (!spaceHeld && Recorder.active) Recorder.stop();     // released before the microphone was ready
+});
+document.addEventListener("keyup", (e) => {
+  if (e.code !== "Space" || !spaceHeld) return;
+  e.preventDefault();
+  spaceHeld = false;
+  if (Recorder.active) Recorder.stop();
+});
 
 // ------------------------------------------------------------------ final answer
 // "Who moved the moon lantern?" — Nora / Ben / Iris. The choice is read back and must be confirmed.
@@ -403,6 +545,8 @@ async function submitAnswer() {
 // ------------------------------------------------------------------ developer panel
 async function loadSettings() {
   SETTINGS = await api("/api/settings");
+  // Offline recognition on the game server is more reliable than the browser's online service
+  if (SETTINGS.stt_local && !Recorder.active) Recorder.engine = "server";
   HW = await api("/api/hw/status");
   renderDev();
   renderPartners();
@@ -419,10 +563,20 @@ function renderDev() {
   fillSel($("#bindBot"), `<option value="">— unbind —</option>` + bots.map((b) => `<option value="${b}">${esc(K.bots[b].name)}</option>`).join(""));
   if (!SETTINGS) return;
   const reg = SETTINGS.nfc_registry;
-  const uidOf = (loc) => Object.keys(reg).find((u) => reg[u] === loc) || "";
-  $("#regTable").innerHTML = `<tr><th>Place / door</th><th>Card UID</th><th></th></tr>` + cards.map(([k, name]) =>
-    `<tr><td>${esc(name)}</td><td class="mono">${esc(uidOf(k)) || '<span class="bad">not registered</span>'}</td>
-     <td><button data-reg="${k}">Scan</button> <button data-manual="${k}">Type</button> <button data-clear="${k}">Clear</button></td></tr>`).join("");
+  const uidsOf = (loc) => Object.keys(reg).filter((u) => reg[u] === loc);
+  const multi = K.multi_card || {};
+  $("#regTable").innerHTML = `<tr><th>Place / door</th><th>Card UID</th><th></th></tr>` + cards.map(([k, name]) => {
+    const uids = uidsOf(k), max = multi[k] || 1;
+    if (max > 1) {
+      // The Town Square has several standing spots, each with its own card; any partner on any spot
+      const list = uids.map((u) => `${esc(u)} <button class="mini" data-clearuid="${esc(u)}" data-loc="${k}" title="Forget this card">✕</button>`).join("<br>");
+      return `<tr><td>${esc(name)}<div class="small">${uids.length} of ${max} spots</div></td><td class="mono">${list || '<span class="bad">not registered</span>'}</td>
+        <td><button data-reg="${k}">${uids.length >= max ? "Scan (replaces oldest)" : "Scan another"}</button> <button data-manual="${k}">Type</button> <button data-clear="${k}">Clear all</button></td></tr>`;
+    }
+    return `<tr><td>${esc(name)}</td><td class="mono">${esc(uids[0] || "") || '<span class="bad">not registered</span>'}</td>
+     <td><button data-reg="${k}">Scan</button> <button data-manual="${k}">Type</button> <button data-clear="${k}">Clear</button></td></tr>`;
+  }).join("");
+  $$("[data-clearuid]").forEach((b) => b.onclick = async () => { await api("/api/settings/unregister", { location: b.dataset.loc, uid: b.dataset.clearuid }); loadSettings(); });
   $("#regWaiting").textContent = S.register_target ? `Waiting for a card for ${placeName(S.register_target)} — place it on any reader.` : "";
   $$("[data-reg]").forEach((b) => b.onclick = async () => { await api("/api/settings/register", { location: b.dataset.reg }); refresh(); });
   $$("[data-manual]").forEach((b) => b.onclick = async () => {
@@ -441,11 +595,11 @@ function renderDev() {
 
 async function simPost(body) {
   const r = await api("/api/sim/scan", body);
-  $("#simOut").textContent = `${r.status}: ${r.message || ""}  (moves left ${r.moves_remaining ?? "?"})`;
+  $("#simOut").textContent = `${r.status}: ${r.message || ""}`;
 }
 
 async function newGame() {
-  if (!confirm("Start a new game? Positions, clues, the answer and this conversation are cleared. Device bindings, NFC cards, voices and prompts are kept.\n\nPut all four partners back on the Town Square.")) return;
+  if (!confirm("Start a new game? Positions, clues, the answer and this conversation are cleared. Device bindings, NFC cards, voices and prompts are kept.\n\nPut all three partners back on the Town Square.")) return;
   Speech.cancel();
   await api("/api/game/new", {});
   $("#log").innerHTML = "";
@@ -476,12 +630,14 @@ function wire() {
   $("#btnPause").onclick = async () => { await api("/api/game/pause", { paused: !S.paused }); refresh(); };
   $("#btnRec").onclick = () => toggleRec("ask");
   $("#btnSend").onclick = () => { ask($("#txt").value); $("#txt").value = ""; };
+  $$("[data-vchoice]").forEach((b) => b.onclick = () => chooseVisit(b.dataset.vchoice));
   $("#huddleSkip").onclick = async () => {
     const r = await api("/api/huddle/skip", {});
     if (r.script) { S.huddle_wait = false; render(); refresh(); playMove({ script: r.script }); } else refresh();
   };
   $("#txt").onkeydown = (e) => { if (e.key === "Enter") $("#btnSend").click(); };
-  $("#btnStop").onclick = () => { Speech.cancel(); api("/api/interrupt", {}); };
+  $("#btnStop").onclick = () => pauseDiscussion();      // the pause call also stops lines still being prepared
+  $("#btnContinue").onclick = continueDiscussion;
   $("#btnReplay").onclick = async () => { const r = await api("/api/replay", { bot_id: S.selected_bot_id }); if (r.script) playScript(r.script); };
   $("#btnSubmit").onclick = openAnswer;
   $("#confirmYes").onclick = () => answerConfirm(true);
@@ -494,6 +650,10 @@ function wire() {
   $("#ansCancel").onclick = async () => { await api("/api/answer/cancel", {}); refresh(); };
   $("#simTap").onclick = () => simPost({ bot_id: $("#simBot").value, location: $("#simLoc").value });
   $("#simHold").onclick = () => simPost({ bot_id: $("#simBot").value, location: $("#simLoc").value, hold: true });
+  $("#simShake").onclick = async () => {
+    const r = await api("/api/sim/shake", { bot_id: $("#simBot").value });
+    $("#simOut").textContent = r.ok ? `shake: ${r.status}` : `shake ignored (${r.status || "?"})`;
+  };
   $("#simLift").onclick = async () => { await api("/api/sim/lift", { bot_id: $("#simBot").value }); $("#simOut").textContent = "lifted"; };
   $("#simUnknownCard").onclick = () => simPost({ bot_id: $("#simBot").value, uid: "SIM:UNKNOWN" });
   $("#simUnknownDev").onclick = () => simPost({ device_id: "sim:unknown", location: $("#simLoc").value });
@@ -533,6 +693,7 @@ showTab();
   const last = S.transcript[S.transcript.length - 1];
   if (last) setStage(last.speaker, last.text);
   await loadSettings();
+  try { amb.cfg = (await api("/api/botconfig")).ambience || amb.cfg; } catch (e) {}
   await claimWindow();
   $("#btnClaim").onclick = claimWindow;
   setInterval(async () => { HW = await api("/api/hw/status"); renderPartners(); if ($("#dev").open) loadSettings(); }, 3000);
@@ -540,6 +701,14 @@ showTab();
     if (ev.type === "scan_result") onScanResult(ev);
     else if (ev.type === "state") refresh();
     else if (ev.type === "controller") setController(ev.id === CLIENT_ID);
+    else if (ev.type === "ambience") { amb.cfg = ev.ambience; updateAmbience(); }   // changed in the Bot console
+    else if (ev.type === "discussion_paused" && isController) pauseDiscussion();      // the speaking bot was shaken
+    else if (ev.type === "focus") {   // a partner out was shaken / picked on screen, or the square was woken up
+      refresh();
+      if (isController && ev.script) {
+        if (ev.script.purpose === "huddle") playMove({ script: ev.script }); else playScript(ev.script).then(refresh);
+      }
+    }
     else if (ev.type === "hw") {
       if (ev.event === "button" && ev.button === "BTN" && ev.down) toggleRec("ask", (SETTINGS && SETTINGS.bindings[ev.device_id]) || null);
       loadSettings();

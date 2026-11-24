@@ -55,6 +55,20 @@
   .npchead b { font:600 18px var(--serif); }
   .npcdot { width:12px; height:12px; border-radius:50%; background:var(--c); align-self:center; }
   .npccard input { width:100%; }
+  .ambgrid { display:grid; grid-template-columns: repeat(2, minmax(260px, 1fr)); gap:14px; }
+  @media (max-width: 760px) { .ambgrid { grid-template-columns: 1fr; } }
+  .ambcard { border:1px solid var(--line); border-top:3px solid #6aa84f; border-radius:14px; padding:14px; background:var(--night2); display:grid; gap:8px; }
+  .ambcard[data-amb="river"] { border-top-color:#3b8fd6; }
+  .ambcard .slider { grid-template-columns: 140px 1fr 46px; }
+  .ambcard button.on { outline:2px solid var(--gold); }
+  .shkgrid { display:grid; grid-template-columns: minmax(280px, 1fr) minmax(240px, 1fr); gap:18px; margin-top:8px; }
+  @media (max-width: 760px) { .shkgrid { grid-template-columns: 1fr; } }
+  .shkgrid .slider { grid-template-columns: 130px 1fr 46px; }
+  .shkrow { display:grid; grid-template-columns: 110px 1fr 70px; align-items:center; gap:8px; font-size:12px; margin:6px 0; }
+  .shkbar { position:relative; height:10px; border-radius:6px; background:var(--night2); border:1px solid var(--line); overflow:hidden; }
+  .shkbar i { position:absolute; left:0; top:0; bottom:0; background:var(--c); }
+  .shkbar b { position:absolute; top:-2px; bottom:-2px; width:2px; background:var(--gold); }
+  .shkhit { color:var(--gold); font-weight:700; }
 </style>
 </head>
 <body>
@@ -72,23 +86,50 @@
   <section class="panel">
     <h2>Residents' voices <span class="sub">Ben · Iris · Nora — the people behind the doors</span></h2>
     <div class="npcgrid">
-    <div class="npccard" style="--c:#c98a4b">
+    <div class="npccard" style="--c:#2fa4e7">
       <div class="npchead"><span class="npcdot"></span><b>Ben</b><span class="small">the baker · Bakery door</span></div>
       <input data-npcvoice="ben" placeholder="Paste an ElevenLabs voice link or voice ID">
       <div class="btnrow"><button class="primary" data-npcsave="ben">Save</button><button data-npchear="ben">🔈 Listen</button><span class="small" data-npcnow="ben"></span></div>
     </div>
-    <div class="npccard" style="--c:#c94b7d">
+    <div class="npccard" style="--c:#d64545">
       <div class="npchead"><span class="npcdot"></span><b>Iris</b><span class="small">the theater manager · Theater door</span></div>
       <input data-npcvoice="iris" placeholder="Paste an ElevenLabs voice link or voice ID">
       <div class="btnrow"><button class="primary" data-npcsave="iris">Save</button><button data-npchear="iris">🔈 Listen</button><span class="small" data-npcnow="iris"></span></div>
     </div>
-    <div class="npccard" style="--c:#6aa84f">
+    <div class="npccard" style="--c:#e0b020">
       <div class="npchead"><span class="npcdot"></span><b>Nora</b><span class="small">the gardener · Garden door</span></div>
       <input data-npcvoice="nora" placeholder="Paste an ElevenLabs voice link or voice ID">
       <div class="btnrow"><button class="primary" data-npcsave="nora">Save</button><button data-npchear="nora">🔈 Listen</button><span class="small" data-npcnow="nora"></span></div>
     </div>
     </div>
-    <p class="small">Find a voice in the ElevenLabs Voice Library, copy its link (or ID), paste it here and press Save. Press Listen to hear it.</p>
+    <p class="small">Find a voice in the ElevenLabs Voice Library, copy its link (or ID), paste it here and press Save. Press Listen to hear it; the resident's light on the table (Ben blue, Iris red, Nora yellow) flickers with the voice.</p>
+  </section>
+  <section class="panel">
+    <h2>Background sounds <span class="sub">play while a partner is out with you at these places</span></h2>
+    <div class="ambgrid">
+      <div class="ambcard" data-amb="garden">
+        <div class="npchead"><b>Garden</b><span class="small">at the Garden</span></div>
+        <div class="slider"><span>Volume</span><input type="range" min="0" max="300" step="5" data-ambk="volume"><span data-ambv="volume"></span></div>
+        <div class="slider"><span>While someone speaks</span><input type="range" min="0" max="300" step="5" data-ambk="under_speech"><span data-ambv="under_speech"></span></div>
+        <div class="btnrow"><button data-ambplay="volume">▶ Listen</button><button data-ambplay="under_speech">▶ Listen (while speaking)</button></div>
+      </div>
+    </div>
+    <p class="small">100% = the sound file as recorded; above 100% amplifies it. Changes are saved at once and the game uses them straight away. The knock and the door opening always play at full volume. While you are recording your voice, background sounds are silent.</p>
+  </section>
+  <section class="panel">
+    <h2>Shake to wake <span class="sub">shake a partner out investigating to go back to it; shake one at the square to wake everyone there</span></h2>
+    <label class="small"><input type="checkbox" id="shkOn"> On</label>
+    <div class="shkgrid">
+      <div>
+        <div class="slider"><span>Strength needed</span><input type="range" min="40" max="600" step="10" data-shk="gyro"><span data-shkv="gyro"></span></div>
+        <div class="slider"><span>Back-and-forths</span><input type="range" min="1" max="6" step="1" data-shk="reversals"><span data-shkv="reversals"></span></div>
+        <div class="slider"><span>Within (seconds)</span><input type="range" min="0.3" max="4" step="0.1" data-shk="window"><span data-shkv="window"></span></div>
+        <div class="slider"><span>Then ignore for (s)</span><input type="range" min="0" max="10" step="0.5" data-shk="cooldown"><span data-shkv="cooldown"></span></div>
+      </div>
+      <div id="shkLive"></div>
+    </div>
+    <p class="small">Calibrate with the real bots: each bar shows how fast that bot is turning right now (°/s); the mark is "Strength needed". A shake = that many quick back-and-forth turns within the time. Picking a bot up, tilting it, carrying it or setting it down turns it one way only and should never show "SHAKE". Its ring lights up when the shake counts. Saved at once.</p>
+    <p class="small" id="shkLast"></p>
   </section>
   <div class="botcols" id="cols"></div>
   <div class="lower">
@@ -112,7 +153,7 @@
 
 <div class="modal hidden" id="sharedModal"><div class="box">
   <h2>Shared rules</h2>
-  <p class="small">Added after each partner's system prompt. The four formal prompts already contain the game's boundaries, so this is only for extra speaking rules. Leave empty to use the default: <span id="sharedDefault"></span></p>
+  <p class="small">Added after each partner's system prompt. The three formal prompts already contain the game's boundaries, so this is only for extra speaking rules. Leave empty to use the default: <span id="sharedDefault"></span></p>
   <textarea id="sharedText" rows="8" style="width:100%"></textarea>
   <div class="row"><button class="primary" id="sharedSave">Save</button><button id="sharedClose">Close</button></div>
 </div></div>
