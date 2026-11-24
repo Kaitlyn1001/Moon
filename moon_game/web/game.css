@@ -253,3 +253,7 @@ body.cinema .stage .line.fading { opacity: 0; }
 /* what the player must act on comes first */
 .banners #huddleBanner, .banners #visitBanner, .banners #pausedTalkBanner, .banners #thinkingBanner { order: -1; }
 .banners { flex: 0 0 auto; }
+
+/* What to do right now (currentStep in game.js) */
+.tripbar .stepnow { display: inline-block; margin-bottom: calc(3 * var(--u)); font-size: calc(15 * var(--u)); color: #5a3d12; }
+.tripbar .stepnow b { color: #a5621b; text-transform: uppercase; letter-spacing: .04em; margin-right: calc(4 * var(--u)); }

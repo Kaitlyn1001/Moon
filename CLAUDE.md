@@ -206,6 +206,17 @@ Nov 9–15 2026) so work can continue on any machine.
 - Every team talk ends with the narrator: "Tell us where you'd like to go first, then set one of us down there."
   The "Five places lie around the square..." line moved into the rules at the start.
 
+## Author's playtest points (2026-11-24, fifth round)
+- The name question also says how to talk all game: type on the screen, or hold the Space bar.
+- The bar above the chat starts with what to do right now (`game.js` `currentStep`): Listening / Team talk / Your move /
+  At the door / Time's up / Decide.
+- "I ask one and you ask one" is "one each" (`dialogue.VISIT_CHOICE`; it was read as "you ask both").
+- Text and voice start together: `Speech.run` waits (up to `VOICE_WAIT_MS` = 8 s) for the line's voice before showing
+  it; a `LINE_GAP_MS` = 0.6 s pause between lines.
+- Back at the square another partner first reacts to the news (`huddle_react`), then the leader asks the player; after
+  waking the square, the first partner reacts to what the player told them before the plans.
+- A playtest ran an old server (started before the fourth-round changes): restart `start_windows.bat` after updates.
+
 ## Running
 - Mac (author's): a LaunchAgent keeps http://localhost:8020 running; restart with `moon_game/start.sh`.
 - Windows: double-click `moon_game/start_windows.bat` (needs Python 3; installs `anthropic` and `pyserial`).

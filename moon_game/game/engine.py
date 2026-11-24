@@ -806,7 +806,12 @@ class GameEngine:
             return res
         self.pool_knowledge(self.at_square())   # the returner tells the others what it found, and hears theirs
         items.append({"speaker": bot_id, "kind": "llm", "mode": "huddle_recap"})
-        items.append({"speaker": self._leader(bot_id), "kind": "llm", "mode": "huddle_ask"})
+        # The others react to the news first (playtest: they went straight to "let's go to X next")
+        leader = self._leader(bot_id)
+        reactor = next((b for b in self._huddle_cast(seq, bot_id) if b not in (bot_id, leader)), None)
+        if reactor:
+            items.append({"speaker": reactor, "kind": "llm", "mode": "huddle_react", "target": bot_id})
+        items.append({"speaker": leader, "kind": "llm", "mode": "huddle_ask"})
         st["huddle_wait"] = {"move": seq, "returner": bot_id, "kickoff": False, "stage": 1}
         self._log("returned_to_square", bot=bot_id, seq=seq, source=source)
         self._save()
@@ -883,6 +888,9 @@ class GameEngine:
                 purpose = "huddle3"
             elif w.get("stage", 1) == 1 and not st["notices"].get("time_up"):
                 first, second = self._huddle_cast(seq, returner)[:2]
+                if w.get("wake") and view:
+                    # The player just told the partners at the square what happened: they react to it first
+                    items.append({"speaker": first, "kind": "llm", "mode": "huddle_react", "player_question": view})
                 items.append({"speaker": first, "kind": "llm", "mode": "huddle_opinion", "player_question": view})
                 items.append({"speaker": second, "kind": "llm", "mode": "huddle_challenge", "player_question": view,
                               "target": first})

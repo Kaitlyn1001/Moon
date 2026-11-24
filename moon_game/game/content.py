@@ -436,7 +436,7 @@ NPC_LINES = {
 NARRATION = {
     "en": {
         "opening": "Welcome to the Moon Festival. Last night the golden moon lantern vanished from the town square, and the festival starts tonight. You'll lead three investigation partners, and the Town Square is your base. Up to two partners can be out investigating at once, and you go along with one of them at a time. Time is short: the festival begins tonight. In the end, tell me who moved the lantern.",
-        "ask_name": "And you, our lead investigator: what should the team call you?",
+        "ask_name": "And you, our lead investigator: what should the team call you? You can type it on the screen, or hold down the Space bar while you say it. That's how you talk to the team all game.",
         "welcome_named": "Welcome to the team, {name}.",
         "welcome_anon": "Welcome to the team, investigator.",
         "e0_intro": "Here is what we already know from the square: {title}. {text}",

@@ -265,8 +265,9 @@ class RulesTest(unittest.TestCase):
         items = r["script"]["items"]
         self.assertIn("walks back with you", items[0]["text"])
         # part 1: the Reporter says what she found, the Detective asks the player — then the team waits
+        # ...another partner reacts to the news first, then the Detective asks the player
         self.assertEqual([(i["speaker"], i.get("mode")) for i in items if i["kind"] == "llm"],
-                         [("bot_2", "huddle_recap"), ("bot_1", "huddle_ask")])
+                         [("bot_2", "huddle_recap"), ("bot_3", "huddle_react"), ("bot_1", "huddle_ask")])
         self.e.report_done(r["seq"])
         self.assertTrue(self.st()["huddle_wait"])
         self.e.tag_removed("esp32-2")
@@ -287,8 +288,8 @@ class RulesTest(unittest.TestCase):
         self.e.report_done(r3["script"]["move"])
         self.assertFalse(self.st()["huddle_wait"])
         self.assertEqual(self.e.scan("esp32-3", UIDS["garden"])["status"], "moved")
-        total = len(llm) + 2 + 1
-        self.assertLessEqual(total, 6)                              # was up to 9 lines with one turn for the player
+        total = len(llm) + 3 + 1
+        self.assertLessEqual(total, 7)                              # was up to 9 lines with one turn for the player
     def test_setting_a_partner_down_ends_the_talk_without_nagging(self):
         tap(self.e, "esp32-2", "theater")
         back_r = self.e.scan("esp32-2", UIDS["square"])
@@ -306,7 +307,7 @@ class RulesTest(unittest.TestCase):
                  + r["huddle3"]["script"]["items"] if i["kind"] == "llm"]
         self.assertEqual(modes[0], ("bot_1", "huddle_recap"))
         self.assertEqual(modes[-1], ("bot_1", "huddle_summary"))
-        self.assertEqual(len(modes), 6)                             # recap, ask | plan, other plan, choose | wrap-up
+        self.assertEqual(len(modes), 7)                   # recap, react, ask | plan, other plan, choose | wrap-up
     def test_huddle_summary_is_kept_under_the_trip_clue(self):
         tap(self.e, "esp32-2", "theater")
         r = back(self.e, "esp32-2")["huddle3"]
@@ -668,6 +669,7 @@ class RulesTest(unittest.TestCase):
 
     def test_door_choice_one_each_and_partner_asks_both(self):
         self.assertEqual(D.visit_choice("one each"), "each")
+        self.assertEqual(D.visit_choice("i asked one and you ask one is okay"), "each")   # playtest: read as "you ask both"
         self.assertEqual(D.visit_choice("you ask both"), "partner")
         self.assertEqual(D.visit_choice("I'll ask"), "player")
         self.assertIsNone(D.visit_choice("Where were you last night?"))

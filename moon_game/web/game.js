@@ -94,7 +94,7 @@ Speech.onTtsError = (speaker, msg) => {
   const now = Date.now();
   if (now - (Speech._lastTtsWarn || 0) > 8000) { Speech._lastTtsWarn = now; toast("⚠ Browser voice used instead of ElevenLabs — " + msg, 9000); }
 };
-Speech.onSpeaker = (s) => { $("#stageAv").classList.toggle("on", !!s); $("#moonLogo").classList.toggle("talking", s === "narrator"); renderPartners(); updateAmbience(); };
+Speech.onSpeaker = (s) => { $("#stageAv").classList.toggle("on", !!s); $("#moonLogo").classList.toggle("talking", s === "narrator"); renderPartners(); updateAmbience(); if (S && K) renderTripBar(); };
 
 // ------------------------------------------------------------------ the picture behind the page
 // Opening and reveal: the square at night with the lantern. Otherwise the place the player is at:
@@ -274,7 +274,23 @@ function renderTripBar() {
   else now = `Everyone is at the Town Square. Set a partner down where you want to search.`;
   if (S.time_up) now += " <b>The festival is about to begin: time to decide.</b>";
   else if (S.time_warning) now += " <b>The festival starts soon.</b>";
-  $("#tripNow").innerHTML = now;
+  const step = currentStep();
+  $("#tripNow").innerHTML = (step ? `<span class="stepnow"><b>${esc(step[0])}</b> ${esc(step[1])}</span><br>` : "") + now;
+}
+
+// What the player is meant to do right now, in a few words (author, 2026-11-24: "say which stage we're in")
+function currentStep() {
+  if (!S || !["investigation", "final_discussion"].includes(S.phase)) return null;
+  if (runningScript || asking) return ["Listening…", "a partner is talking. Wait until they finish."];
+  if (S.visit) {
+    if (!S.visit.choice) return ["At the door:", `tell ${speakerName(S.visit.bot_id)} who asks ${S.visit.npc_name} the two questions.`];
+    return ["At the door:", `ask ${S.visit.npc_name} your question (hold Space or type).`];
+  }
+  if (S.huddle_wait) return ["Team talk:", "the team is waiting for you. Say what you think (hold Space or type), or press Skip."];
+  if (S.phase === "final_discussion") return ["Decide:", "talk it over, then press Submit conclusion."];
+  if (S.time_up) return ["Time's up:", "do one last thing here if you must, then bring everyone back to the Town Square."];
+  if (S.active) return ["Your move:", "talk with your partner, walk on along a road, knock on a door here, or come back to the Town Square."];
+  return ["Your move:", "say where you'd like to go, then pick up a partner and set them down there."];
 }
 
 function huddleNotes(id) {

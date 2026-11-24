@@ -238,12 +238,23 @@ const Speech = {
       if (job !== this.job) return "cancelled";
       if (res && res.sfx) { await this.sfx(res.sfx, job); if (job !== this.job) return "cancelled"; continue; }
       if (!res || res.cancelled || !res.text) continue;
-      this.onLine(items[i].speaker, res.text, res.source);
-      await this.say(items[i].speaker, res.text, job);
+      // Show the words when the voice is ready, so text and voice start together (playtest: the text often
+      // appeared seconds before the voice). Never wait more than VOICE_WAIT_MS.
+      const sp = items[i].speaker;
+      if (this.ttsOk !== false && !this.muted[sp] && !Recorder.active)
+        await Promise.race([this.prefetchTts(sp, res.text), new Promise((r) => setTimeout(r, this.VOICE_WAIT_MS))]);
+      if (job !== this.job) return "cancelled";
+      this.onLine(sp, res.text, res.source);
+      await this.say(sp, res.text, job);
+      if (job !== this.job) return "cancelled";
+      // A short breath between two lines (playtest: they ran straight into each other)
+      if (i < items.length - 1) await new Promise((r) => setTimeout(r, this.LINE_GAP_MS));
       if (job !== this.job) return "cancelled";
     }
     return "done";
   },
+  VOICE_WAIT_MS: 8000,
+  LINE_GAP_MS: 600,
 };
 
 // ------------------------------------------------------------------ push-to-talk recorder

@@ -32,7 +32,7 @@ MAX_SENTENCES = {"intro": 4, "discovery": 3, "response": 3, "answer": 3, "final_
                  "huddle_challenge": 3, "huddle_rebut": 3, "huddle_third": 4, "huddle_summary": 2,
                  "confession_recap": 4, "confession_reaction": 3, "case_closed": 5, "npc": 4,
                  "tired": 3, "resume": 3, "call_share": 3, "call_open": 3, "call_reply": 3, "time_warning": 3,
-                 "time_up": 3, "discovery_brief": 2, "huddle_choose": 2, "square_greet": 2, "kickoff_ask": 2, "kickoff_start": 3}
+                 "time_up": 3, "discovery_brief": 2, "huddle_choose": 2, "square_greet": 2, "kickoff_ask": 2, "kickoff_start": 3, "huddle_react": 2}
 # Spoken-length budget per line (English words; Chinese ≈ 2 characters per word). A 45-word line is ~17 s
 # of speech — playtests showed 70-word lines (~27 s) made every exchange drag. Huddles get more lines
 # (2026-11-16: "the huddle is too short"), each still short, so it sounds like a conversation.
@@ -43,7 +43,7 @@ MAX_WORDS = {"intro": 26, "discovery": 32, "response": 35, "answer": 35, "final_
              "huddle_challenge": 30, "huddle_rebut": 28, "huddle_third": 35, "huddle_summary": 32,
              "confession_recap": 40, "confession_reaction": 22, "case_closed": 55, "npc": 55,
              "tired": 38, "resume": 35, "call_share": 35, "call_open": 30, "call_reply": 35, "time_warning": 26,
-             "time_up": 30, "discovery_brief": 22, "huddle_choose": 22, "square_greet": 25, "kickoff_ask": 28, "kickoff_start": 32}
+             "time_up": 30, "discovery_brief": 22, "huddle_choose": 22, "square_greet": 25, "kickoff_ask": 28, "kickoff_start": 32, "huddle_react": 30}
 
 _client = None
 _client_error = None
@@ -299,6 +299,7 @@ MODE_INSTRUCTIONS = {
         "chime": "Another partner has just answered the player (the last line in recent_dialogue). Add a quick aside of your own, in character: ONE short sentence (two at most), a reaction, a small extra angle, or a friendly jab. Never repeat or rephrase what they said; if you have nothing new, just react briefly. No proposal for the next trip.",
         "kickoff_ask": "The game is about to start and the team is at the Town Square. In ONE or two short sentences, ask the player, by name if you know it, whether anything about how this works is unclear, or where they'd like to start, and tell them it's fine to say they've no idea yet: then we'll just get going. No view of your own.",
         "kickoff_start": "The player has no idea yet where to start (player_question), and that's fine. In ONE or two short sentences, kindly say we'll just get going, and suggest one simple first step in plain words: '<partner> goes with you to <place>, because <plain reason>'. Use 'we'.",
+        "huddle_react": "Team huddle at the Town Square. News has just been shared: respond_to.partner's report (respond_to.their_last_line) or what the player just told you (player_question). React to it as yourself: what it means, what it changes or doesn't prove yet, in your own method (a feeling is fine too: surprise, doubt, excitement). One or two short sentences. Don't propose where to go next and don't repeat the news.",
         "huddle_choose": "Team huddle at the Town Square. Two partners have just proposed two different plans (the last two lines of recent_dialogue). In one short sentence, ask the player by name which plan they want, naming both plans plainly by place (e.g. 'the Theater or the Bell Tower?'). Nothing else.",
         "square_greet": "The player has just come back to the Town Square on their own and woken you and the other partners there. Greet them in your own way, then ask in ONE sentence: where is the partner who went out with them (partners_out, by name; resting?) and what did they find? If nobody is out, ask what the plan is. Two short sentences at most. Don't guess what they found.",
         "discovery_brief": "You have just read the clue aloud. Add ONE short sentence of your own careful interpretation (do not repeat the clue). Ask nothing and suggest no next step: something else is said right after you.",
@@ -509,6 +510,7 @@ def fallback_line(engine, bot_id, mode, player_question=None, evidence_id=None):
         "resume": "You're back! Let's pick up where we left off.",
         "square_greet": "You're back! Where are the others, and what did you find?",
         "huddle_choose": "So, which plan do you like better?",
+        "huddle_react": "Now that is worth thinking about.",
         "kickoff_ask": "Anything unclear? Or tell us where you'd like to start. No idea yet is fine too.",
         "kickoff_start": "No problem, let's just get going. The Reporter goes with you to the Bakery to start.",
         "discovery_brief": "That's on the board now.",
@@ -592,7 +594,9 @@ def generate_line(engine, bot_cfgs, shared_rules, bot_id, mode, player_question=
 
 # ---------------------------------------------------------------------------- addressing
 VISIT_CHOICE = [
-    ("each", re.compile(r"\bone each\b|\beach (ask|take) one\b|\btake turns\b|\bone (question )?each\b|\bsplit\b|一人一个|各问一个", re.I)),
+    ("each", re.compile(r"\b(i|me)\b.{0,25}\bone\b.{0,30}\b(you|u)\b.{0,20}\bone\b|"
+                        r"\b(you|u)\b.{0,20}\bone\b.{0,30}\b(i|me)\b.{0,20}\bone\b|\bone (and|by) one\b|\bone for (me|you)\b|"
+                        r"\bone each\b|\beach (ask|take) one\b|\btake turns\b|\bone (question )?each\b|\bsplit\b|一人一个|各问一个", re.I)),
     ("partner", re.compile(r"^\s*(idk|i ?d(o|o)n'?t know|not sure|no idea|dunno|you (decide|pick|choose))\b|"
                            r"\byou (ask|do|take) (both|them|it|all)\b|\byou ask\b|\byou do it\b|\bgo ahead\b|\byou go\b|"
                            r"\bask both\b|你问|你来问|你都问", re.I)),
