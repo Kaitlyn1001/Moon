@@ -270,8 +270,6 @@ class RulesTest(unittest.TestCase):
         self.e.report_done(r["seq"])
         self.assertTrue(self.st()["huddle_wait"])
         self.e.tag_removed("esp32-2")
-        self.assertEqual(self.e.scan("esp32-3", UIDS["garden"])["status"], "huddle_wait")
-        self.e.tag_removed("esp32-3")
         # part 2: two partners propose two different plans, the Detective asks the player to choose — waits again
         r2 = self.e.continue_huddle("I think the photo clears Ben.")
         llm = [i for i in r2["script"]["items"] if i["kind"] == "llm"]
@@ -284,12 +282,23 @@ class RulesTest(unittest.TestCase):
         self.assertTrue(self.st()["huddle_wait"])
         # part 3: the player chooses; the Detective wraps up in a sentence — and that's it
         r3 = self.e.continue_huddle("Let's do the Magician's plan.")
-        self.assertEqual([(i["speaker"], i.get("mode")) for i in r3["script"]["items"]], [("bot_1", "huddle_summary")])
+        self.assertEqual([(i["speaker"], i.get("mode")) for i in r3["script"]["items"]], [("bot_1", "huddle_summary"), ("narrator", None)])
+        self.assertEqual(r3["script"]["items"][-1]["text"], C.NARRATION["en"]["next_step"])
         self.e.report_done(r3["script"]["move"])
         self.assertFalse(self.st()["huddle_wait"])
         self.assertEqual(self.e.scan("esp32-3", UIDS["garden"])["status"], "moved")
         total = len(llm) + 2 + 1
         self.assertLessEqual(total, 6)                              # was up to 9 lines with one turn for the player
+    def test_setting_a_partner_down_ends_the_talk_without_nagging(self):
+        tap(self.e, "esp32-2", "theater")
+        back_r = self.e.scan("esp32-2", UIDS["square"])
+        self.e.tag_removed("esp32-2")
+        self.e.report_done(back_r["seq"])
+        self.assertTrue(self.st()["huddle_wait"])
+        r = tap(self.e, "esp32-3", "garden")                         # the player just moves on
+        self.assertEqual(r["status"], "moved")
+        self.assertFalse(self.st()["huddle_wait"])
+
     def test_detective_returning_still_sums_up_last(self):
         tap(self.e, "esp32-1", "bakery")
         r = back(self.e, "esp32-1")
@@ -313,7 +322,8 @@ class RulesTest(unittest.TestCase):
         self.e.new_game()
         self.e.start_introduction()
         r = self.e.set_player_name("Mia")
-        self.assertEqual(r["script"]["items"][-1]["mode"], "huddle_ask")          # the player is asked first
+        self.assertEqual(r["script"]["items"][-1]["mode"], "kickoff_ask")         # the player is asked first
+        self.assertEqual(r["script"]["items"][-2]["text"], C.NARRATION["en"]["anything_unclear"])
         self.e.finish_introduction()
         self.assertTrue(self.st()["huddle_wait"])
         r = self.e.continue_huddle("Let's start at the bakery.")
@@ -322,7 +332,22 @@ class RulesTest(unittest.TestCase):
         item = next(i for i in r["script"]["items"] if i.get("mode") == "huddle_summary")
         self.assertEqual(item["huddle"]["evidence"], "E0")
         self.assertTrue(item["huddle"]["kickoff"])
-        self.assertEqual(r["script"]["items"][-1]["text"], C.NARRATION["en"]["first_question"])
+        self.assertEqual(r["script"]["items"][-1]["text"], C.NARRATION["en"]["next_step"])
+
+    def test_kickoff_with_no_idea_just_starts(self):
+        self.e.new_game()
+        self.e.start_introduction()
+        self.e.set_player_name("Mia")
+        self.e.finish_introduction()
+        r = self.e.continue_huddle("idk")
+        self.assertEqual([(i["speaker"], i.get("mode")) for i in r["script"]["items"]],
+                         [("bot_1", "kickoff_start"), ("narrator", None)])
+        self.assertEqual(r["script"]["items"][-1]["text"], C.NARRATION["en"]["next_step"])
+        self.assertFalse(self.st()["huddle_wait"])
+        self.assertTrue(D.RULES_QUESTION_RE.search("how do I move?"))
+        self.assertFalse(D.RULES_QUESTION_RE.search("I think the bakery"))
+        self.assertNotIn("Five places lie", " ".join(C.NARRATION["en"][k] for k in ("next_step", "anything_unclear")))
+        self.assertIn("Five places lie", C.NARRATION["en"]["first_move_warning"])
     def test_after_a_clue_the_question_to_the_player_comes_last(self):
         r = tap(self.e, "esp32-2", "theater")
         self.assertEqual({i["speaker"] for i in r["script"]["items"]}, {"narrator", "bot_2"})

@@ -192,6 +192,20 @@ Nov 9–15 2026) so work can continue on any machine.
   the conversation as chat bubbles on a light veil over the lower part with the banners above the cream input pill
   and Send; the case file (and partners) in a drawer opened by the tab on the right edge.
 
+## Author's playtest points (2026-11-24, fourth round)
+- Two Town Square spot cards were never registered (043CF86FD12A81, 04EFD67CD42A81): bots set back on them got
+  "I don't recognise that spot". Now registered as square (3 square cards; a 4th can be added in Developer & setup).
+- Kickoff: after the rules the narrator says "If anything is unclear, just ask us"; the Detective's fixed
+  `kickoff_ask` invites questions or a first idea and says "no idea" is fine. A rules question at the kickoff is
+  answered (`dialogue.RULES_QUESTION_RE`) and the team keeps waiting; "idk" (`content.NO_IDEA_RE`, no place named)
+  skips the debate: the Detective proposes a start (`kickoff_start`).
+- Plans in huddles must be plain ("Let's go to <place> because <simple reason>", no metaphors); the Magician says
+  his point plainly after any stage metaphor.
+- Setting a partner down (or shaking one out there) during a team talk ends the talk: no more repeated
+  "The team wants to hear what you think".
+- Every team talk ends with the narrator: "Tell us where you'd like to go first, then set one of us down there."
+  The "Five places lie around the square..." line moved into the rules at the start.
+
 ## Running
 - Mac (author's): a LaunchAgent keeps http://localhost:8020 running; restart with `moon_game/start.sh`.
 - Windows: double-click `moon_game/start_windows.bat` (needs Python 3; installs `anthropic` and `pyserial`).
@@ -201,7 +215,7 @@ Nov 9–15 2026) so work can continue on any machine.
   `data/` are not committed.
 
 ## Testing
-- `cd moon_game && python3 -m unittest discover -s tests` (93 tests: rules, roads / two out / pats / tiredness / calls / time pressure, retired cards / doors, acceptance tests A01–A11,
+- `cd moon_game && python3 -m unittest discover -s tests` (95 tests: rules, roads / two out / pats / tiredness / calls / time pressure, retired cards / doors, acceptance tests A01–A11,
   flicker, serial bridge; the 2 serial/flicker tests need a Unix pty and are skipped on Windows).
 - On Windows, scripts should call `http://127.0.0.1:8020` (Python's `localhost` tries IPv6 first: ~2 s per request).
 - Never test in a browser on the author's live server while they might be playing: opening the game page takes

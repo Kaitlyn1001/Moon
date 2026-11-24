@@ -35,6 +35,10 @@ NORA_RETURNS_AFTER_CLUES = 3       # new clues found at places (not counting the
 TIME_WARNING_MOVES = 6             # "the festival is about to start"
 TIME_UP_MOVES = 9                  # "no time left": one last thing where we are, then back to the square
 
+# "I don't know" (the kickoff then starts without a debate)
+NO_IDEA_RE = (r"^\s*(idk|i ?d(o|o)n'?t know|dunno|no idea|not sure|nothing|no|nope|skip|let'?s (just )?(go|start)|"
+              r"you (decide|pick|choose)|whatever)\b")
+
 # What a player's words pass on to the partners listening (CLUE id -> words that mention it)
 CLUE_MENTIONS = {
     "E1": r"\bcart\b|bakery|borrow|\bkey\b",
@@ -91,8 +95,8 @@ VOICES = {
               "With the Detective: people's words are clues too. With the Magician: enjoys a fresh angle but won't "
               "spin a conspiracy."),
     "bot_3": ("THE MAGICIAN. Quick-witted, curious, a touch theatrical; knows stage illusion and misdirection, and "
-              "that what 'vanished' was often only moved, hidden or mistaken. An occasional short stage metaphor, "
-              "never riddles; the player must always understand the point. "
+              "that what 'vanished' was often only moved, hidden or mistaken. An occasional short stage metaphor (a few words at most), "
+              "never riddles: always say the actual point plainly right after it, so a newcomer understands. "
               "Method: spot what everyone is assuming, offer at most ONE alternative explanation, and say how to "
               "check it ('are we sure it was stolen, or only that it's not where it was?'). Once a clue settles "
               "something, stops doubting it. "
@@ -439,7 +443,7 @@ NARRATION = {
         "people": "Three residents are part of this case: Nora the gardener, who lives by the Garden; Ben the baker, who owns a big blue cart and grumbled that the festival blocks his shop door; and Iris, who runs the theater, which has a golden moon of its own. When a partner is at one of their places, set the partner down at that resident's door to knock. You can ask two questions per visit.",
         "first_question": "Five places lie around the square: the Bakery, the Bell Tower, the Warehouse, the Garden and the Theater. To start, set that partner down at the place you picked.",
         "submit_hint": "Whenever you're sure, you can give your conclusion with Submit conclusion. You don't have to search every place.",
-        "first_move_warning": "Here's how it works. Pick up a partner and set them down at a place to search it. From there you can walk on together along the roads. Bring a partner back to the Town Square whenever you want the whole team's view.",
+        "first_move_warning": "Five places lie around the Town Square: the Bakery, the Bell Tower, the Warehouse, the Garden and the Theater. Here's how it works. Pick up a partner and set them down at a place to search it. From there you can walk on together along the roads. Bring a partner back to the Town Square whenever you want the whole team's view.",
         "tip_two_out": "Tip: you're with {bot} now. {other} is waiting at the {loc}; give {other} a shake whenever you want to go back to them.",
         "tip_tired_two": "Tip: {bot} stays here to rest. Give {other} a shake to go back to them, or bring a partner back to the Town Square to talk it over. Shake {bot} later to come back here.",
         "tip_tired": "Tip: {bot} stays here to rest. To carry on, give {others} at the Town Square a shake: they'll wake up and want to hear what you found. Shake {bot} later to come back here.",
@@ -447,7 +451,9 @@ NARRATION = {
         # The one next step said at a place where a resident lives (playtest: a clue line, a "what would
         # you ask Ben" and a reminder in a row was a pile of next steps)
         "trip_reminder_door": "We can knock on {npc}'s door while we're here. After that, we can walk on to {dests}, or head back to the Town Square.",
-        "next_step": "Who goes out next, and where? Set that partner down at the place you choose.",
+        "next_step": "Tell us where you'd like to go first, then set one of us down there.",
+        "anything_unclear": "That's the basics. If anything is unclear, just ask us.",
+        "kickoff_ask": "So, anything unclear? Ask away. Otherwise, any idea where we should start? If not, no problem: just say so and we'll get going.",
         "two_out": "{a} and {b} are already out investigating; that's as many as can go at once. Bring one of them back to the Town Square first. Nothing happened.",
         "resting": "{bot} is resting at the {loc} for now. Go and help the other partner, and come back to {bot} later. You can still bring {bot} back to the Town Square.",
         "pat_first": "You're with {active} right now. To go back to {bot}, give {bot} a shake first.",

@@ -777,6 +777,10 @@ class Handler(BaseHTTPRequestHandler):
                 return 400, {"error": "empty"}
             if e.state.get("visit"):
                 return ask_at_door(text)
+            hw = e.state.get("huddle_wait") or {}
+            if hw.get("kickoff") and hw.get("stage", 1) == 1 and D.RULES_QUESTION_RE.search(text):
+                # "How do I move?" before the first trip: the Detective explains, the team keeps waiting
+                return make_ask_script(text, C.DISCUSSION_LEADER)
             if (e.state.get("huddle_wait") and e.state["phase"] == "investigation" and not D.SUBMIT_RE.search(text)
                     and not D.RECAP_RE.search(text)):
                 # The team asked the player what they think: their answer goes into the huddle

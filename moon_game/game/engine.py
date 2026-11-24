@@ -449,8 +449,8 @@ class GameEngine:
             items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("map_note")})
             items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("first_move_warning")})
             # First huddle: the Detective asks the player first; the rest waits for their answer
-            items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("kickoff")})
-            items.append({"speaker": C.DISCUSSION_LEADER, "kind": "llm", "mode": "huddle_ask"})
+            items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("anything_unclear")})
+            items.append({"speaker": C.DISCUSSION_LEADER, "kind": "fixed", "mode": "kickoff_ask", "text": self.N("kickoff_ask")})
             self._log("player_name", name=name)
             self._save()
             self._emit({"type": "state"})
@@ -599,7 +599,10 @@ class GameEngine:
         if is_door:
             return self._knock(bot_id, loc, source)
         if st.get("huddle_wait"):
-            return self._reject("huddle_wait", device_id, uid, source, bot_id)
+            # The player has decided and is moving on (playtest: the narrator kept repeating "the team wants to hear
+            # what you think"): the talk ends here and the move goes ahead
+            st["huddle_wait"] = None
+            self._log("huddle_ended_by_move", bot=bot_id)
         # 7. same place as now: no move
         if loc == here:
             res = {"ok": False, "status": "already_here", "bot_id": bot_id, "location": loc,
@@ -728,8 +731,9 @@ class GameEngine:
                 return {"ok": False, "status": "at_square"}       # see wake_square()
             if self.away_bot() == bot_id:
                 return {"ok": False, "status": "already_active"}
-            if self._reporting_active() or st.get("huddle_wait"):
+            if self._reporting_active():
                 return {"ok": False, "status": "busy", "message": self.N("busy")}
+            st["huddle_wait"] = None                 # shaking a partner out there ends any talk at the square
             was_tired = bool(st["bots"][bot_id].get("tired"))
             prev = self.away_bot()
             st["active"] = bot_id
@@ -868,7 +872,16 @@ class GameEngine:
             leader = self._leader(returner)
             seq = w["move"]
             items = []
-            if w.get("stage", 1) == 1 and not st["notices"].get("time_up"):
+            names = "|".join(re.escape(C.LOCATIONS[l]["en"]) for l in C.LOCATION_IDS)
+            no_idea = not view or (bool(re.search(C.NO_IDEA_RE, view, re.I)) and not re.search(names, view, re.I))
+            if w.get("kickoff") and w.get("stage", 1) == 1 and no_idea:
+                # The player has no idea yet (playtest): skip the debate and simply start
+                st["huddle_wait"] = None
+                items.append({"speaker": leader, "kind": "llm", "mode": "kickoff_start", "player_question": view,
+                              "huddle": {"evidence": "E0", "move": 0, "kickoff": True, "speaker": leader}})
+                items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("next_step")})
+                purpose = "huddle3"
+            elif w.get("stage", 1) == 1 and not st["notices"].get("time_up"):
                 first, second = self._huddle_cast(seq, returner)[:2]
                 items.append({"speaker": first, "kind": "llm", "mode": "huddle_opinion", "player_question": view})
                 items.append({"speaker": second, "kind": "llm", "mode": "huddle_challenge", "player_question": view,
@@ -889,13 +902,13 @@ class GameEngine:
                 huddle["speaker"] = leader
                 items.append({"speaker": leader, "kind": "llm", "mode": "huddle_summary", "player_question": view,
                               "huddle": huddle})
-                if w.get("kickoff"):
-                    items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("first_question")})
-                elif st["notices"].get("time_up"):
+                if st["notices"].get("time_up"):
                     items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("time_final")})
-                elif st["nora"]["confessed"] and not st["notices"].get("submit_hint"):
-                    st["notices"]["submit_hint"] = True
-                    items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("submit_hint")})
+                else:
+                    if st["nora"]["confessed"] and not st["notices"].get("submit_hint"):
+                        st["notices"]["submit_hint"] = True
+                        items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("submit_hint")})
+                    items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("next_step")})
                 purpose = "huddle3"
             st["reporting"] = {"move": seq, "since": _now(), "kind": purpose}
             sid = self._new_script_id()

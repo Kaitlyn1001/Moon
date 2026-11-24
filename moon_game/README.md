@@ -197,6 +197,20 @@ console under ⚙ API keys (written only to the local `.env`).
 - Shorter door greeting; the partner's second question must differ from the first; "idk" at the door choice = the
   partner asks both; narrator no longer re-asks "who goes first" after the kickoff decision.
 
+## Author's playtest points (2026-11-24, fourth round)
+- Two Town Square spot cards were never registered (043CF86FD12A81, 04EFD67CD42A81): bots set back on them got
+  "I don't recognise that spot". Now registered as square (3 square cards; a 4th can be added in Developer & setup).
+- Kickoff: after the rules the narrator says "If anything is unclear, just ask us"; the Detective's fixed
+  `kickoff_ask` invites questions or a first idea and says "no idea" is fine. A rules question at the kickoff is
+  answered (`dialogue.RULES_QUESTION_RE`) and the team keeps waiting; "idk" (`content.NO_IDEA_RE`, no place named)
+  skips the debate: the Detective proposes a start (`kickoff_start`).
+- Plans in huddles must be plain ("Let's go to <place> because <simple reason>", no metaphors); the Magician says
+  his point plainly after any stage metaphor.
+- Setting a partner down (or shaking one out there) during a team talk ends the talk: no more repeated
+  "The team wants to hear what you think".
+- Every team talk ends with the narrator: "Tell us where you'd like to go first, then set one of us down there."
+  The "Five places lie around the square..." line moved into the rules at the start.
+
 ## The case (content version 3.0 — New map.pdf, 2026-11-18; the case itself dates from 2026-11-10)
 
 The case was reworked so no single clue or ordinary question gives the answer. Saves from older case
