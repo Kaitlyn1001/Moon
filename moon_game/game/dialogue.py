@@ -312,7 +312,7 @@ MODE_INSTRUCTIONS = {
         "visit_close": "The resident has just closed the door. Say one or two short sentences to the player about what you made of the conversation at the door, in your own voice. Don't invent anything the resident didn't say.",
         "confession_recap": "You just came back to the Town Square with the player from Nora's door, where Nora admitted she moved the lantern (resident_statements). Tell the team, excitedly or gravely as fits you, what she admitted and why she did it, in her own reasons. Two or three short sentences.",
         "confession_reaction": "Nora has confessed (the partner just told the team). React in one short sentence, fully in character: relief, satisfaction, or what clue clinched it for you.",
-        "case_closed": "Nora has confessed and the team has reacted. You lead the team: close the case in two or three short sentences. Say how her confession fits the evidence the team found (only clues in unlocked_evidence, especially the 20:20 photo and the bell tower log if found), thank the player by name, and declare the case solved. Don't ask where to go next.",
+        "case_closed": "Nora has confessed and the team has reacted. You lead the team: close the case in two or three short sentences. Say how her confession fits the evidence the team found (only clues in unlocked_evidence, especially the rehearsal photo, the bell tower log and the light in the repair shop if found), thank the player by name, and declare the case solved. Don't ask where to go next.",
     },
 }
 
@@ -757,6 +757,7 @@ TOPIC_HELP = {
     "keys": "repair shop keys or locks",
     "rope_or_repair": "the frayed rope, safety or repairs",
     "away_today": "where they went today / this morning",
+    "photo_woman": "who the woman in the red scarf in the rehearsal photo is",
     "other": "anything else",
 }
 
@@ -774,6 +775,7 @@ KEYWORD_TOPICS = {
     "keys": r"\bkeys?\b|\block",
     "rope_or_repair": r"rope|repair|\bfix|mend|safe",
     "away_today": r"today|this morning|out of town|supplies|where have you been|where did you go",
+    "photo_woman": r"woman|lady|\bshe\b.*photo|scarf|\bred\b|who('s| is) (that|she|in)|in the (photo|picture)|next to (you|ben)",
 }
 
 

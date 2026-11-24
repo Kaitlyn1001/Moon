@@ -63,6 +63,11 @@ def tap(eng, dev, card, done=True):
     return r
 
 
+def identify_photo(eng):
+    """What asking Ben or Iris about the woman in the red scarf does (tested for real in test_photo_two_stages)."""
+    eng.state["unlocked"]["E5"]["stage"] = 2
+
+
 def back(eng, dev, view=None):
     """Bring the partner back to the Town Square (free): part 1 of the huddle, then the player's turn
     (view, or Skip), then part 2. The part-2 result is returned as r["huddle2"]."""
@@ -467,8 +472,11 @@ class RulesTest(unittest.TestCase):
         self.assertIn("across the bridge", e6)
         for w in ("theater", "Theater", "剧院"):                      # no hint of the Theater clue before it's found
             self.assertNotIn(w, e6 + C.EVIDENCE["E6"]["text_zh"])
-        self.assertIn("Ben and Iris", C.EVIDENCE["E5"]["text_en"])
-        self.assertIn("at least ten minutes to walk from the Theater to the Bridge", C.PUBLIC_SETTING["en"])
+        self.assertIn("red scarf", C.EVIDENCE["E5"]["text_en"])
+        self.assertNotIn("Iris", C.EVIDENCE["E5"]["text_en"])            # stage 1: the woman is not named
+        self.assertIn("next to Iris", C.EVIDENCE["E5"]["text2_en"])
+        self.assertNotIn("both say", C.EVIDENCE["E5"]["text2_en"])   # no claim about who was asked
+        self.assertNotIn("ten minutes", C.PUBLIC_SETTING["en"])
         self.assertNotIn("dock", C.PUBLIC_SETTING["en"].lower())
         self.assertNotIn("dock_crate", C.NPC_TOPICS["iris"])
     def test_doors_belong_to_their_place_and_are_free(self):
@@ -558,6 +566,38 @@ class RulesTest(unittest.TestCase):
         self.assertTrue({"E5", "E6"} <= {e["id"] for e in D.build_context(self.e, "bot_1", "answer", "?")["unlocked_evidence"]})
         self.assertIn("Never solve the case for the player", C.STYLE_RULES)
         self.assertNotIn("20:20", C.STYLE_RULES)
+
+    def test_photo_two_stages(self):
+        for npc, door, q in (("iris", "door_iris", "Who is the woman in the red scarf in the photo?"),
+                             ("ben", "door_ben", "Who's the lady next to you in the picture?")):
+            with self.subTest(npc=npc):
+                start(self.e)
+                place = "theater" if npc == "iris" else "bakery"
+                tap(self.e, "esp32-1", "theater")
+                e5 = next(e for e in self.st()["unlocked"] if e["id"] == "E5")
+                self.assertNotIn("Iris", e5["text"])                       # stage 1: the woman is unknown
+                if place != "theater":
+                    back(self.e, "esp32-1")
+                    tap(self.e, "esp32-1", place)
+                tap(self.e, "esp32-1", door)
+                r = ask_npc(self.e, q)
+                self.assertTrue(self.e.e5_identified())
+                self.assertIn("red scarf", said(r, npc))
+                self.assertIn(C.NARRATION["en"]["e5_unlocked"], [i.get("text") for i in r["script"]["items"]])
+                e5 = next(e for e in self.st()["unlocked"] if e["id"] == "E5")
+                self.assertIn("next to Iris", e5["text"])
+
+    def test_no_confession_while_the_woman_is_unknown(self):
+        self._nora_home("theater", "bell_tower", identify=False)
+        tap(self.e, "esp32-2", "door_nora")
+        r = ask_npc(self.e, "The photo and the bell tower log show it was you, admit it!")
+        self.assertFalse(self.e.state["nora"]["confessed"])
+        ask_npc(self.e, "Where were you at half past eight?")
+        self.e.leave_visit()
+        identify_photo(self.e)
+        tap(self.e, "esp32-2", "door_nora")
+        ask_npc(self.e, "The photo and the bell tower log show it was you, admit it!")
+        self.assertTrue(self.e.state["nora"]["confessed"])
 
     def test_nora_confesses_only_when_confronted_with_evidence(self):
         self._nora_home("theater", "bell_tower")
@@ -796,13 +836,16 @@ class RulesTest(unittest.TestCase):
             self.assertNotIn(name, e6)
 
     def test_A04_photo_and_log_rule_out_ben_and_iris(self):
-        e5, e6 = C.EVIDENCE["E5"]["text_en"], C.EVIDENCE["E6"]["text_en"]
-        self.assertIn("20:20", e5)
-        self.assertIn("20:20", e6)
-        self.assertIn("Ben and Iris", e5)
+        e5, e6, e3 = C.EVIDENCE["E5"]["text2_en"], C.EVIDENCE["E6"]["text_en"], C.EVIDENCE["E3"]["text_en"]
+        self.assertIn("20:40", e5)                                  # photo at the end of the rehearsal...
+        self.assertIn("Rehearsal 20:20 to 20:40", e5)               # ...that covers 20:20 to 20:40
+        self.assertIn("nobody left", e5)
+        self.assertIn("20:30", e6)                                  # the cart crossed inside that window
+        self.assertIn("next to Iris", e5)
         self.assertIn("crescent-shaped frame", e6)                  # it really was the lantern
+        self.assertIn("20:40", e3)                                  # the light in the repair shop
         self.assertIn("one person moved the lantern alone", C.PUBLIC_SETTING["en"])
-        self.assertIn("ten minutes", " ".join(C.REVEAL_REASONING["en"]))
+        self.assertIn("Only Iris and Nora have keys", " ".join(C.REVEAL_REASONING["en"]))
 
     def test_A05_nora_away_until_fourth_move(self):
         tap(self.e, "esp32-2", "garden")
@@ -822,11 +865,13 @@ class RulesTest(unittest.TestCase):
         tap(self.e, "esp32-2", "garden")
         self.assertEqual(tap(self.e, "esp32-2", "door_nora")["status"], "knock_open")
 
-    def _nora_home(self, *also):
+    def _nora_home(self, *also, identify=True):
         """Trips that find three clues (Nora is home afterwards), the places in `also` among them; then the
-        Reporter goes to the Garden."""
+        Reporter goes to the Garden. identify: the woman in the rehearsal photo is known to be Iris."""
         for loc in three_clues(also):
             trip(self.e, "esp32-1", loc)
+        if identify and "theater" in also:
+            identify_photo(self.e)
         tap(self.e, "esp32-2", "garden")
 
     def test_A06_no_confession_without_photo_and_log(self):
@@ -879,7 +924,7 @@ class RulesTest(unittest.TestCase):
                 r = self.e.submit_answer({"who": who}, confirmed=True)
                 self.assertEqual(r["result"]["level"], "wrong")
                 self.assertTrue(r["result"]["timeline"])
-                self.assertIn("Theater photo", " ".join(r["result"]["reasoning"]))
+                self.assertIn("Rehearsal photo", " ".join(r["result"]["reasoning"]))
                 self.assertEqual(r["result"]["missed_key"], ["E5", "E6"])
 
     def test_A08c_answer_must_be_confirmed_and_named(self):
@@ -962,19 +1007,19 @@ class RulesTest(unittest.TestCase):
         self.assertNotIn("case_truth_revealed", ctx)
 
     def test_clue_times_are_public_and_backstage_times_are_not(self):
-        self.assertIn("20:20", C.EVIDENCE["E5"]["text_en"])
+        self.assertIn("20:40", C.EVIDENCE["E5"]["text_en"])
         self.assertIn("not when the lantern was taken down", C.EVIDENCE["E6"]["text_en"])
-        self.assertIn("around eight", C.EVIDENCE["E1"]["text2_en"])
-        for eid in ("E0", "E3", "E4"):
-            self.assertNotRegex(C.EVIDENCE[eid]["text_en"], r"\d\d:\d\d", eid)
-        self.assertIn("at least ten minutes to walk from the Theater to the Bridge", C.PUBLIC_SETTING["en"])
-        self.assertIn("20:15", " ".join(C.TIMELINE["en"]))
+        self.assertIn("around ten past eight", C.EVIDENCE["E1"]["text2_en"])
+        self.assertIn("20:30", C.EVIDENCE["E0"]["text_en"])          # found gone at 20:30 (known at the start)
+        self.assertNotRegex(C.EVIDENCE["E4"]["text_en"], r"\d\d:\d\d")
+        self.assertIn("at 21:00 someone called", C.PUBLIC_SETTING["en"])
+        self.assertIn("20:50", " ".join(C.TIMELINE["en"]))
         for loc in ("theater", "bell_tower", "bakery", "garden", "warehouse"):
             trip(self.e, "esp32-1", loc)
         for mode in ("answer", "huddle_summary", "huddle_opinion", "final_discussion"):
             system, messages, ctx = D.build_request(self.e, {}, None, "bot_2", mode, "When was it taken?")
             blob = request_text(system, messages)
-            for t in ("19:50", "20:00", "20:10", "20:15", "20:30"):
+            for t in ("20:00", "20:10", "20:50"):                     # backstage-only times
                 self.assertNotIn(t, blob, (mode, t))
 
     def test_npc_models_never_get_the_truth(self):
@@ -1077,9 +1122,11 @@ class NoraFollowUpTest(unittest.TestCase):
     def st(self):
         return self.e.public_state()
 
-    def _home(self, *also):
+    def _home(self, *also, identify=True):
         for loc in three_clues(also):
             trip(self.e, "esp32-1", loc)
+        if identify and "theater" in also:
+            identify_photo(self.e)
         tap(self.e, "esp32-2", "garden")
 
     def test_hint_only_mentions_what_was_found(self):

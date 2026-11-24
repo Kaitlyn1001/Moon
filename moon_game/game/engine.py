@@ -219,6 +219,11 @@ class GameEngine:
         b["steps"], b["tired"] = 0, False
         b["tire_at"] = self.rng.randint(*C.TIRED_STEPS)
 
+    def e5_identified(self):
+        """The woman in the rehearsal photo is known to be Iris (asked Ben or Iris)."""
+        u = self.state["unlocked"].get("E5")
+        return bool(u and u.get("stage", 1) >= 2)
+
     def e1_stage(self):
         u = self.state["unlocked"].get("E1")
         return u.get("stage", 1) if u else 0
@@ -1185,9 +1190,11 @@ class GameEngine:
                     st["unlocked"]["E1"]["stage2_by"] = bot_id
                     self._log("evidence_stage", evidence="E1", stage=2)
                     extra.append({"speaker": "narrator", "kind": "fixed", "text": self.N("e1_unlocked")})
+                self._maybe_identify_photo(npc, topics, bot_id, extra)
                 if not reply:
                     reply = self._npc_fallback("ben", topics)
             elif npc == "iris":
+                self._maybe_identify_photo(npc, topics, bot_id, extra)
                 if not reply:
                     reply = self._npc_fallback("iris", topics)
             else:  # nora
@@ -1199,7 +1206,7 @@ class GameEngine:
                     if not reply or DENY_RE.search(reply):
                         reply = self.L("nora_after_did")
                 elif challenge:
-                    if "E5" in st["unlocked"] and "E6" in st["unlocked"] and confronted:
+                    if self.e5_identified() and "E6" in st["unlocked"] and confronted:
                         nora["confessed"] = True
                         nora["confession_known_by"] = sorted(set(self._group()) | {bot_id})
                         reply = self.L("nora_confession")
@@ -1213,12 +1220,19 @@ class GameEngine:
                         elif not re.search(r"\bhome\b", reply, re.I):
                             reply = reply + " " + self.L("nora_lie")
                         nora["pressed_without_evidence"] += 1
-                        both = "E5" in st["unlocked"] and "E6" in st["unlocked"]
+                        both = self.e5_identified() and "E6" in st["unlocked"]
                         if nora["pressed_without_evidence"] >= (1 if both else 2):
                             # Stop a pointless argument: the partner at the door says what's missing
                             # The hint only mentions what the team has actually found
                             has5, has6 = "E5" in st["unlocked"], "E6" in st["unlocked"]
-                            key = "press_hint_both" if both else "press_hint_e5" if has5 else "press_hint_e6" if has6 else "press_hint"
+                            if both:
+                                key = "press_hint_both"
+                            elif has5 and not self.e5_identified():
+                                key = "press_hint_e5_who"         # the woman in the photo is still unknown
+                            elif has5:
+                                key = "press_hint_e5"
+                            else:
+                                key = "press_hint_e6" if has6 else "press_hint"
                             extra.append({"speaker": bot_id, "kind": "fixed", "text": self.L(key)})
                 elif not reply:
                     reply = self._npc_fallback("nora", topics)
@@ -1238,6 +1252,17 @@ class GameEngine:
             self._save()
             self._emit({"type": "state"})
             return {"ok": True, "script": {"id": sid, "purpose": "npc", "items": items}}
+
+    def _maybe_identify_photo(self, npc, topics, bot_id, extra):
+        """Ben or Iris says who the woman in the red scarf is: the photo clue's second stage."""
+        st = self.state
+        if "E5" not in st["unlocked"] or self.e5_identified():
+            return
+        if topics & {"photo_woman", "theater_camera"} or (npc == "iris" and "last_night" in topics):
+            st["unlocked"]["E5"]["stage"] = 2
+            st["unlocked"]["E5"]["stage2_by"] = bot_id
+            self._log("evidence_stage", evidence="E5", stage=2, npc=npc)
+            extra.append({"speaker": "narrator", "kind": "fixed", "text": self.N("e5_unlocked")})
 
     def _npc_fallback(self, npc, topics):
         table = C.NPC_LINES["en"][f"{npc}_fallback"]

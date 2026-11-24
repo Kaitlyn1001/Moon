@@ -49,18 +49,25 @@ Nov 9–15 2026) so work can continue on any machine.
   The bridge stays in the story (E6). Clue IDs were NOT renumbered; the screen shows titles only.
 - The Town Square has 4 standing spots, each its own card registered as "square" (`content.MULTI_CARD`). Any
   bot on any spot; a bot already at the square stepping onto another square card → silent `square_spot`.
-- Clues: E0 Frayed Rope (square, known at start), E1 Missing Blue Cart (bakery; asking Ben adds his account,
-  stage 2), E3 Lantern in the Warehouse, E4 Unsigned Note (garden), E5 Theater Photo (20:20, Ben + Iris at the
-  theater), E6 Bell Tower Log (20:20 someone pushed the lantern over the bridge — crossing time, not take-down
-  time; ends with "The bridge is not a place we can search; it is at least ten minutes' walk from the Theater.").
-- Answer: **Nora**. Key deduction E5 + E6 + public map note "at least ten minutes' walk from the Theater to
-  the Bridge" → only Nora is left. Choosing Ben or Iris loses.
+- **Timeline of content 4.2 (author, 2026-11-24; replaces the older times):** 20:00 Nora sees the frayed rope ·
+  20:10 the cart is borrowed (Ben: "around ten past eight", then he goes to the theater) · 20:20 Nora takes the lantern
+  down; the theater rehearsal starts · 20:30 people in the square find it gone (E0); the Bell Tower log sees the
+  cart cross the bridge (E6) · 20:40 the rehearsal ends and the camera photographs Ben and a woman in a red scarf
+  (E5); a neighbour sees a light in the repair shop (E3) · 20:50 nothing · 21:00 someone calls the team · next
+  morning the team starts (too dark to search at night). The "ten minutes from the Theater to the bridge" note is gone.
+- Clues: E0 Frayed Rope (square, known at start; found gone at 20:30), E1 Missing Blue Cart (bakery; asking Ben adds
+  his account, stage 2), E3 Lantern in the Repair Shop (opened with a key; light on at 20:40), E4 Unsigned Note
+  (garden), E5 Rehearsal Photo (**two stages**: at the theater only "Ben and a woman in a red scarf, face unseen" +
+  "Rehearsal 20:20 to 20:40, nobody left"; asking Ben or Iris about the woman / the photo, or Iris about last night,
+  → `engine._maybe_identify_photo` → stage 2 "…next to Iris", narrator `e5_unlocked`), E6 Bell Tower Log (20:30).
+- Answer: **Nora**. Key deduction: E5 (identified) covers 20:20-20:40 for Ben and Iris + E6 (crossing at 20:30) →
+  neither pushed the cart; E3 (key, light at 20:40; only Iris and Nora have keys) → not Iris. Choosing Ben or Iris loses.
 - Residents: Ben (bakery), Iris (theater), Nora (garden). Two questions per visit. Nora is away until the
-  huddle after the 4th trip. Her one fixed lie: home all evening. She confesses **only** when E5 and E6 are
+  huddle after the 4th trip. Her one fixed lie: home all evening. She confesses **only** when E5 is identified (stage 2) and E6 is
   unlocked **and** the player challenges her (judged by meaning). The program, not the model, decides unlocks,
   the lie and the confession.
-- Backstage timeline (reveal only, never given to partners): 19:50 rope seen · 20:00 cart borrowed · 20:10 Ben
-  to the theater · 20:15 Nora takes the lantern down · 20:20 crosses the bridge / photo · 20:30 warehouse.
+- Backstage-only parts of the timeline (reveal only, never given to partners): 20:00 rope seen, 20:20 Nora takes the
+  lantern down, who pushed the cart and lit the repair shop.
   Partners may only state times found in unlocked clues, residents' words or the public setting.
 
 ## How a game flows (decided with the author; version 4.0, 2026-11-24)

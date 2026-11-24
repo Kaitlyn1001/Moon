@@ -233,11 +233,11 @@ titles only, not IDs.
 
 | Clue | Place | What it shows | What it can't show |
 |---|---|---|---|
-| E0 Frayed Rope | Town Square | the lantern was a safety risk | who moved it |
+| E0 Frayed Rope | Town Square | found gone at 20:30 last night; the lantern was a safety risk | who moved it |
 | E1 Missing Blue Cart | Bakery | first only the empty cart spot; asking Ben about the cart adds his account: someone borrowed it ~8pm, he never saw them | who borrowed it |
 | E3 Lantern in the Repair Shop | Repair Shop | where it is; laid on cloth, repair tools, lock not forced | who brought it |
 | E4 Unsigned Note | Garden | "...rope isn't safe... take it down first..." — a motive direction | name, destination |
-| E5 Theater Photo | Theater | time-stamped 20:20: Ben and Iris both at the theater, holding up its flat moon set | why 20:20 matters (needs E6) |
+| E5 Rehearsal Photo | Theater | photo at 20:40, end of a rehearsal 20:20-20:40 nobody left: Ben and a woman in a red scarf; asking Ben or Iris: it's Iris (stage 2) | who pushed the cart (needs E6) |
 | E6 Bell Tower Log | Bell Tower | 20:20: someone wheeled the lantern over the bridge (the crossing time, not when it was taken down); notes the bridge is not a search spot and is at least ten minutes' walk from the Theater | the pusher's face |
 
 **Times.** Public: E1 "around eight", E5 and E6 "20:20" (checked, same clock), and the map note "at least ten
@@ -248,8 +248,9 @@ lantern down and leaves the square · 20:20 crosses the bridge while Ben and Iri
 20:30 the lantern reaches the repair shop. Partners may only state times found in unlocked clues, residents' words
 or the public setting. Trips are not converted into minutes.
 
-**Key deduction:** E6 (lantern crossed the bridge at 20:20) + E5 (Ben and Iris at the theater at 20:20, at
-least ten minutes' walk away) → of the three residents, only Nora is left. E0, E3, E4 explain why.
+**Key deduction (content 4.2):** E6 (the cart crossed the bridge at 20:30) + E5 (Ben and Iris on stage 20:20-20:40)
+→ neither pushed it; E3 (repair shop opened with a key, light at 20:40; only Iris and Nora have keys) → not Iris.
+Of the three residents only Nora is left. E0, E3, E4 explain why. See CLAUDE.md for the full timeline.
 
 **Residents and doors** (knocking never uses a visit; a partner must stand at that place; two questions per
 visit; a reader resting on the door card doesn't knock again):

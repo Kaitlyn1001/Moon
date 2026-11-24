@@ -9,9 +9,10 @@ cross it. The team works from the Town Square: one partner goes out with the pla
 square, where the team talks it over and the Detective sums up.
 
 Version 2.0 (case-difficulty rework, from the author's brief of 2026-11-10):
-- No single clue names the mover. The key deduction is E6 (someone wheeled the lantern over the
-  bridge at 20:20) + E5 (at 20:20 Ben and Iris were both at the theater) → of the three residents,
-  only Nora is left. E0/E3/E4 explain why she did it.
+- No single clue names the mover. Key deduction (version 4.2 timeline): E5 (a rehearsal 20:20-20:40 that nobody
+  left; the photo at its end shows Ben and a woman in a red scarf, who Ben and Iris say is Iris) + E6 (the cart
+  crossed the bridge at 20:30) → neither Ben nor Iris pushed it; E3 (a light in the repair shop at 20:40; only
+  Iris and Nora have keys) → not Iris either. Of the three residents only Nora is left. E0/E3/E4 explain why.
 - Nora is away until the 4th investigation move; her one fixed lie is "I was home all evening".
   She confesses only when the program sees E5+E6 unlocked AND the player challenges her.
 - The final answer is just "Who moved the moon lantern?": Nora wins, Ben or Iris loses.
@@ -20,7 +21,7 @@ Version 2.0 (case-difficulty rework, from the author's brief of 2026-11-10):
 them after the player has confirmed their answer. NPC models only get their own allowed knowledge.
 """
 
-CONTENT_VERSION = "4.1"   # 4.1: the Caretaker (bot_4) was removed; three partners
+CONTENT_VERSION = "4.2"   # 4.2: new timeline (20:00-21:00), two-stage theater photo, light in the repair shop
 START_LOCATION = "square"
 QUESTIONS_PER_VISIT = 2
 # Version 4.0 (author, 2026-11-24): no trip budget. Up to MAX_OUT partners investigate at once and walk on from
@@ -42,14 +43,14 @@ NO_IDEA_RE = (r"^\s*(idk|i ?d(o|o)n'?t know|dunno|no idea|not sure|nothing|no|no
 # What a player's words pass on to the partners listening (CLUE id -> words that mention it)
 CLUE_MENTIONS = {
     "E1": r"\bcart\b|bakery|borrow|\bkey\b",
-    "E3": r"repair shop|warehouse|repair|tools?\b|cloth|\block\b",
+    "E3": r"repair shop|warehouse|repair|tools?\b|cloth|\block\b|light (was )?on|\blamp\b",
     "E4": r"\bnote\b|paper|\bscrap\b|rope isn'?t safe|take it down",
-    "E5": r"photo|camera|picture|snapshot|backdrop|ben and iris|iris and ben",
+    "E5": r"photo|camera|picture|snapshot|rehears|red scarf|scarf|ben and iris|iris and ben",
     "E6": r"\blog\b|watchman|bell ?tower|bridge|crossed",
 }
 # Putting the evidence to Nora (her confession needs this, or an outright accusation)
-EVIDENCE_PRESS_RE = (r"photo|camera|picture|\blog\b|watchman|bell ?tower|bridge|20[:.]?20|8[:.]?20|twenty past|"
-                     r"ten minutes|ben and iris|iris and ben|alibi|cart|note")
+EVIDENCE_PRESS_RE = (r"photo|camera|picture|rehears|scarf|\blog\b|watchman|bell ?tower|bridge|20[:.]?[234]0|8[:.]?[234]0|"
+                     r"twenty past|half past|twenty to|light|lamp|\bkeys?\b|ben and iris|iris and ben|alibi|cart|note")
 
 BOT_IDS = ["bot_1", "bot_2", "bot_3"]
 
@@ -218,8 +219,8 @@ CARD_IDS = LOCATION_IDS + list(DOORS)                      # everything an NFC c
 EVIDENCE = {
     "E0": {"location": "square",
            "title_zh": "磨损的绳索", "title_en": "The Frayed Rope",
-           "text_zh": "月亮灯不见了，悬挂绳有明显磨损。挂钩没有被破坏，地上也没有破碎的灯架。",
-           "text_en": "The moon lantern is gone and its hanging rope is badly frayed. The hook was not damaged, and there is no broken frame on the ground."},
+           "text_zh": "昨晚 20:30，广场上的人发现月亮灯不见了。悬挂绳有明显磨损，挂钩没有被破坏，地上也没有破碎的灯架。",
+           "text_en": "At 20:30 last night, people in the square noticed the moon lantern was gone. Its hanging rope is badly frayed, the hook was not damaged, and there is no broken frame on the ground."},
     # E1 has two stages: searching the bakery only finds the empty parking spot; asking Ben about
     # the cart (or last night) unlocks his testimony. He never says who borrowed it.
     "E1": {"location": "bakery",
@@ -227,24 +228,29 @@ EVIDENCE = {
            "text_zh": "面包店后门旁，蓝色推车平时停放的位置空着。可以敲门问问 Ben。",
            "text_en": "Behind the bakery, the spot where Ben's big blue hand cart is usually parked is empty.",
            "title2_zh": "蓝色推车借出（Ben 的证词）", "title2_en": "The Borrowed Cart (Ben's account)",
-           "text2_zh": "Ben 说：昨晚八点左右，有人以搬运节庆物品为由借走了推车。他隔着后门把钥匙递出去，没有看清对方，也认不出声音。",
-           "text2_en": "Ben says: around eight last night someone borrowed the cart, saying they needed to move festival things. He handed the key out through the back door, never saw their face, and couldn't tell who it was from the voice."},
+           "text2_zh": "Ben 说：昨晚八点十分左右，有人以搬运节庆物品为由借走了推车。他隔着后门把钥匙递出去，没有看清对方，也认不出声音。之后他去了剧院。",
+           "text2_en": "Ben says: around ten past eight last night someone borrowed the cart, saying they needed to move festival things. He handed the key out through the back door, never saw their face, and couldn't tell who it was from the voice. After that he went to the theater."},
     "E3": {"location": "warehouse",
            "title_zh": "找到月亮灯", "title_en": "The Lantern in the Repair Shop",
-           "text_zh": "月亮灯完整地放在修理铺里，旁边是蓝色推车，下面垫着软布。附近有修补工具，灯的吊环松动。门锁没有破坏痕迹。",
-           "text_en": "The moon lantern sits intact inside the repair shop, beside the blue cart, resting on soft cloth. Repair tools lie nearby and one hanging loop is loose. The door lock shows no sign of being forced."},
+           "text_zh": "月亮灯完整地放在修理铺里，旁边是蓝色推车，下面垫着软布。附近有修补工具，灯的吊环松动。门锁没有破坏痕迹，是用钥匙开的。对面的邻居说，昨晚 20:40 看见修理铺里亮着灯。",
+           "text_en": "The moon lantern sits intact inside the repair shop, beside the blue cart, resting on soft cloth. Repair tools lie nearby and one hanging loop is loose. The lock was not forced: someone opened it with a key. A neighbour across the road saw a light on in the repair shop at 20:40 last night."},
     "E4": {"location": "garden",
            "title_zh": "没有署名的纸条", "title_en": "The Unsigned Note",
            "text_zh": "一张被雨打湿的纸条，只剩下能辨认的字：“……绳子不安全……先移下来……”没有姓名，没有目的地，也不能从字迹认出是谁写的。",
            "text_en": "A rain-soaked scrap of paper. Only a few words can still be read: \"...rope isn't safe... take it down first...\" There is no name and no destination, and the handwriting doesn't show who wrote it."},
+    # E5 has two stages (like E1): the photo shows Ben and a woman whose face can't be seen; asking Ben or Iris
+    # about it (or Iris about last night) tells the team the woman in the red scarf is Iris.
     "E5": {"location": "theater",
-           "title_zh": "同一时刻的照片", "title_en": "The Theater Photo",
-           "text_zh": "剧院固定摄像头的原始照片，时间标记 20:20：Ben 和 Iris 同时在剧院，正一起扶着剧院的平面月亮布景。这块布景和失踪的立体月亮灯明显不同。照片时间已经核实准确。",
-           "text_en": "The theater's fixed camera took a clear photo, time-stamped 20:20 last night: Ben and Iris are both at the theater, holding up its flat moon backdrop together. The backdrop looks nothing like the missing round lantern. The photo's time has been checked and is accurate."},
+           "title_zh": "彩排结束的照片", "title_en": "The Rehearsal Photo",
+           "text_zh": "剧院相机在昨晚 20:40 彩排结束时拍的照片：台上是 Ben 和一位系着红围巾的女士，她的脸看不清，认不出是谁。照片背面写着：“彩排 20:20–20:40，全体在台上，中途没人离开。”相机时间已经核实准确。",
+           "text_en": "A photo from the theater's camera, taken at 20:40 last night when the rehearsal ended: Ben is on stage next to a woman in a red scarf. Her face can't be seen, so you can't tell who she is. Written on the back: \"Rehearsal 20:20 to 20:40. Everyone on stage the whole time; nobody left.\" The camera's clock has been checked and is accurate.",
+           "title2_zh": "彩排结束的照片（Ben 和 Iris）", "title2_en": "The Rehearsal Photo (Ben and Iris)",
+           "text2_zh": "剧院相机在昨晚 20:40 彩排结束时拍的照片：台上是 Ben 和 Iris：那位系红围巾的女士就是她（Iris 那天整晚都系着这条红围巾）。照片背面写着：“彩排 20:20–20:40，全体在台上，中途没人离开。”相机时间已经核实准确。",
+           "text2_en": "A photo from the theater's camera, taken at 20:40 last night when the rehearsal ended: Ben is on stage next to Iris: the woman in the red scarf is her (she wore that scarf all evening). Written on the back: \"Rehearsal 20:20 to 20:40. Everyone on stage the whole time; nobody left.\" The camera's clock has been checked and is accurate."},
     "E6": {"location": "bell_tower",
            "title_zh": "钟楼值班记录", "title_en": "The Bell Tower Log",
-           "text_zh": "值班员的记录，时间 20:20：一个人推着蓝色推车经过桥，风掀起车上的布，露出广场月亮灯独特的弯月形灯架。看不清推车人的脸。20:20 是推车经过桥的时间，不是开始搬灯的时间。这本记录的时间已经核实可靠。",
-           "text_en": "The watchman's log, 20:20: someone pushed a blue cart across the bridge. The wind lifted the cloth on the cart and showed the square lantern's unmistakable crescent-shaped frame. The pusher's face could not be seen. 20:20 is when the cart crossed the bridge, not when the lantern was taken down. The log's clock has been checked and is accurate."},
+           "text_zh": "值班员的记录，时间 20:30：一个人推着蓝色推车经过桥，风掀起车上的布，露出广场月亮灯独特的弯月形灯架。看不清推车人的脸。20:30 是推车经过桥的时间，不是开始搬灯的时间。这本记录的时间已经核实可靠。",
+           "text_en": "The watchman's log, 20:30: someone pushed a blue cart across the bridge. The wind lifted the cloth on the cart and showed the square lantern's unmistakable crescent-shaped frame. The pusher's face could not be seen. 20:30 is when the cart crossed the bridge, not when the lantern was taken down. The log's clock has been checked and is accurate."},
 }
 # IDs are kept from version 2 (E2 and E7 were removed with the Bridge and the Small Dock) so the resident and
 # confession rules that check E1/E5/E6 stay the same. The screen shows clue titles, not these IDs.
@@ -261,19 +267,18 @@ RESPONDER_PREFERENCE = {
 }
 
 PUBLIC_SETTING = {
-    "zh": ("今天晚上是小镇一年一度的月亮节。节庆的中心是一盏巨大的金色月亮灯，原本挂在广场中央，但今天清晨大家发现灯不见了。"
+    "zh": ("今天晚上是小镇一年一度的月亮节。节庆的中心是一盏巨大的金色月亮灯，原本挂在广场中央。昨晚 20:30 广场上的人发现灯不见了，21:00 有人打电话叫来了侦探小队；天太黑没法搜查，所以今天白天开始调查。"
            "月亮灯是用轻木骨架和涂金色颜料的布做成的节庆道具，个头很大，需要推车才能搬动；不是真的月亮，也不是贵重宝物。"
            "本次调查的对象是三位相关居民：园丁 Nora（住在花园旁）、面包师 Ben（有一辆蓝色大推车，抱怨过庆典挡住他的店门）、剧院管理员 Iris（剧院里也有一轮金色月亮）。"
            "本案只考虑这三个人；搬灯由一个人完成，没有同伙、替身、机关或超自然原因。不要编造第四个嫌疑人。"
            "居民可以拜访：有伙伴站在面包店、剧院或花园时，可以去敲 Ben、Iris 或 Nora 的门，每次拜访最多问两个问题。"
            "居民说的话是证词，不一定都是真的；现场物证和原始记录是可靠的。"),
-    "en": ("Tonight is the town's yearly Moon Festival. Its centrepiece, a huge golden moon lantern that hung in the middle of the town square, was found missing this morning. "
-           "The investigation happens today, in daylight; the lantern went missing last night. "
+    "en": ("Tonight is the town's yearly Moon Festival. Its centrepiece, a huge golden moon lantern that hung in the middle of the town square, went missing last night: "
+           "at 20:30 people in the square noticed it was gone, and at 21:00 someone called the investigation team. It was too dark to search, so the investigation happens today, in daylight. "
            "Town layout: the Town Square is in the middle; the Bakery is to the north-west, the Bell Tower to the north-east, the Repair Shop to the east, the Garden to the south-east and the Theater to the south-west. "
            "Every place has a road straight from the Town Square; other roads: Bakery-Bell Tower, Bell Tower-Repair Shop, Repair Shop-Garden, Garden-Theater. "
            "Ben's house is by the Bakery, Iris's by the Theater, Nora's by the Garden. "
            "The road from the Town Square to the Repair Shop crosses a bridge over the river; the Bell Tower stands high above the town and looks out over it. "
-           "Public map note: it takes at least ten minutes to walk from the Theater to the Bridge. "
            "Times: the only clock times the team may state are those written in unlocked clues or said by residents; any other time is unknown. "
            "How the team works: all three partners start at the Town Square. Up to two partners can be out investigating at once; they walk on from place to place along the roads. The player goes along with one of them at a time. Partners get tired after a few stops and rest where they are. Whoever comes back to the square talks it over with the partners there. "
            "The lantern is a festival prop made of a light wooden frame and gold-painted cloth. It is big enough to need a cart to move; it is not the real moon and not a precious treasure. "
@@ -290,41 +295,45 @@ CORRECT_WHO = "nora"
 
 # Master-side truth. Never sent to bot or NPC models before the reveal phase.
 CASE_TRUTH = {
-    "zh": ("真相：搬灯的人是园丁 Nora。19:50 她发现广场月亮灯的绳子磨损，担心大风让灯掉下来。20:00 她到面包店后门借蓝色推车，Ben 隔门递出钥匙，没看见她的脸。"
-           "20:10 Ben 去剧院帮 Iris 固定布景。20:15 Nora 把月亮灯取下装上推车，离开广场。20:20 她推着推车经过桥去修理铺；同一时刻剧院摄像头拍到 Ben 和 Iris 一起扶着布景。20:30 她把灯放进修理铺准备修补。"
+    "zh": ("真相：搬灯的人是园丁 Nora。20:00 她发现广场月亮灯的绳子磨损，担心大风让灯掉下来。20:10 她到面包店后门借蓝色推车，Ben 隔门递出钥匙，没看见她的脸，之后 Ben 去了剧院。"
+           "20:20 Nora 把月亮灯取下装上推车；同一时间剧院的彩排开始，Ben 和 Iris 一直在台上。20:30 广场上的人发现灯不见了，这时 Nora 正推着推车经过桥。"
+           "20:40 她在修理铺里点着灯修理月亮灯；同一时刻彩排结束，剧院拍下了 Ben 和系红围巾的 Iris。21:00 有人打电话叫来了侦探小队。"
            "她没有先征得同意；后来大家以为灯被偷，她怕被追究，就说自己昨晚一直在家。"),
-    "en": ("Truth: Nora the gardener moved the lantern. At 19:50 she saw the square lantern's rope was frayed and feared the strong wind would bring it down. At 20:00 she borrowed the blue cart "
-           "at the bakery's back door; Ben handed the key out without seeing her face. At 20:10 Ben went to the theater to help Iris fix the stage set. At 20:15 Nora took the lantern down, loaded it on the cart and left the square. "
-           "At 20:20 she wheeled it over the bridge toward the repair shop; at that same moment the theater camera photographed Ben and Iris holding up the set. At 20:30 she set the lantern down in the repair shop to repair it. "
+    "en": ("Truth: Nora the gardener moved the lantern. At 20:00 she saw the square lantern's rope was frayed and feared the strong wind would bring it down. At 20:10 she borrowed the blue cart "
+           "at the bakery's back door; Ben handed the key out without seeing her face, then went to the theater. At 20:20 Nora took the lantern down and loaded it on the cart, while the theater rehearsal began "
+           "with Ben and Iris on stage. At 20:30 people in the square noticed the lantern was gone; at that moment Nora was wheeling it over the bridge. At 20:40 she was mending it in the repair shop with a light on, "
+           "just as the rehearsal ended and the theater camera photographed Ben and Iris in her red scarf. At 21:00 someone called the investigation team. "
            "She never asked permission, and when everyone started talking about a theft she was afraid of being blamed, so she claimed she had been home all evening."),
 }
 
 TIMELINE = {
-    "zh": ["19:50　Nora 发现广场月亮灯的绳子磨损。",
-           "20:00　她到面包店后门借蓝色推车。Ben 隔着门递出钥匙，没有看见她的脸。",
-           "20:10　Ben 去剧院帮 Iris 固定布景。",
-           "20:15　Nora 取下月亮灯装上推车，离开广场。",
-           "20:20　Nora 推着装着月亮灯的推车经过桥，前往修理铺（钟楼记录）。",
-           "20:20　同一时刻，剧院摄像头拍到 Ben 和 Iris 一起扶着布景（剧院照片）。",
-           "20:30　月亮灯送达修理铺，Nora 把它安放好准备修补。",
-           "第二天早上　Nora 去镇外取材料；大家以为灯被偷了。"],
-    "en": ["19:50  Nora sees that the square lantern's rope is frayed.",
-           "20:00  She borrows the blue cart at the bakery's back door. Ben hands the key through the door and never sees her face.",
-           "20:10  Ben goes to the theater to help Iris fix the stage set.",
-           "20:15  Nora takes the lantern down, loads it on the cart and leaves the square.",
-           "20:20  Nora wheels the lantern across the bridge toward the repair shop (the Bell Tower log).",
-           "20:20  At that same moment the theater camera photographs Ben and Iris holding up the set (the Theater photo).",
-           "20:30  The lantern reaches the repair shop; Nora sets it down to repair it.",
-           "Next morning  Nora goes out of town for materials, and the town decides the lantern was stolen."],
+    "zh": ["20:00　Nora 发现广场月亮灯的绳子磨损。",
+           "20:10　她到面包店后门借蓝色推车。Ben 隔着门递出钥匙，没有看见她的脸，之后去了剧院。",
+           "20:20　Nora 取下月亮灯装上推车。剧院彩排开始，Ben 和 Iris 在台上。",
+           "20:30　广场上的人发现灯不见了；Nora 正推着推车经过桥（钟楼记录）。",
+           "20:40　Nora 在修理铺点着灯修理月亮灯（邻居看见灯光）；彩排结束，剧院拍下 Ben 和系红围巾的 Iris（彩排照片）。",
+           "20:50　无事发生。",
+           "21:00　有人打电话叫来侦探小队。",
+           "第二天早上　Nora 去镇外取材料；侦探小队开始调查。"],
+    "en": ["20:00  Nora sees that the square lantern's rope is frayed.",
+           "20:10  She borrows the blue cart at the bakery's back door. Ben hands the key through the door without seeing her face, then goes to the theater.",
+           "20:20  Nora takes the lantern down and loads it on the cart. The theater rehearsal begins, with Ben and Iris on stage.",
+           "20:30  People in the square notice the lantern is gone; Nora is wheeling it over the bridge (the Bell Tower log).",
+           "20:40  Nora is mending the lantern in the repair shop with a light on (the neighbour saw it). The rehearsal ends and the camera photographs Ben and Iris in her red scarf (the Rehearsal photo).",
+           "20:50  Nothing happens.",
+           "21:00  Someone calls the investigation team.",
+           "Next morning  Nora goes out of town for materials; the team starts investigating."],
 }
 
 REVEAL_REASONING = {
-    "en": ["The Bell Tower log proves someone wheeled the lantern over the bridge at 20:20 (the moment it crossed, not when it was taken down), but no one could see who.",
-           "The Theater photo shows Ben and Iris holding up the stage set at that same 20:20. The map note says the Theater is at least ten minutes' walk from the Bridge, and both records' clocks were checked and agree, so neither of them could have been pushing the cart.",
+    "en": ["The Bell Tower log proves someone wheeled the lantern over the bridge at 20:30 (the moment it crossed, not when it was taken down), but no one could see who.",
+           "The Rehearsal photo was taken at 20:40, at the end of a rehearsal that ran from 20:20 to 20:40 with nobody leaving the stage. It shows Ben and the woman in the red scarf, who Ben and Iris both say is Iris. So neither of them could have taken the lantern down or pushed the cart.",
+           "Someone opened the repair shop with a key and had a light on there at 20:40. Only Iris and Nora have keys, and at 20:40 Iris was on stage.",
            "Only three residents were involved, and one person moved the lantern alone. With Ben and Iris ruled out, only Nora is left. Her claim that she was home all evening cannot be true.",
            "Why she did it: the frayed rope, the note about the unsafe rope and the repair tools beside the carefully laid-down lantern all point to a safety repair, not a theft."],
-    "zh": ["钟楼记录证明 20:20 有人推着月亮灯经过桥（这是过桥的时间，不是开始搬灯的时间），但看不清是谁。",
-           "剧院照片显示同一时刻 20:20，Ben 和 Iris 正在剧院扶着布景。地图注明剧院到桥至少要步行十分钟，两份记录的时间也已核实一致，所以他们俩都不可能在推车。",
+    "zh": ["钟楼记录证明 20:30 有人推着月亮灯经过桥（这是过桥的时间，不是开始搬灯的时间），但看不清是谁。",
+           "彩排照片拍于 20:40，彩排从 20:20 到 20:40，全体在台上、中途没人离开。照片里是 Ben 和系红围巾的女士，Ben 和 Iris 都说那就是 Iris。所以他们俩都不可能取下月亮灯或推车。",
+           "20:40 有人用钥匙打开修理铺并点着灯。只有 Iris 和 Nora 有钥匙，而 20:40 Iris 正在台上。",
            "本案只有三位居民，且由一个人独自搬灯。排除 Ben 和 Iris 后，只剩 Nora；她说自己整晚在家，这不可能是真的。",
            "她为什么这么做：磨损的绳子、写着绳子不安全的纸条、以及被小心垫好的灯旁的修补工具，都指向安全修理，而不是偷窃。"],
 }
@@ -333,8 +342,8 @@ REVEAL_REASONING = {
 # Topics the program recognises in a question to a resident. The model (or the keyword fallback)
 # tags each question; the program — not the model — decides unlocks, lies and the confession.
 NPC_TOPICS = {
-    "ben": ["cart", "last_night", "festival_complaint", "theater_camera", "did_you_move", "other"],
-    "iris": ["moon_set", "last_night", "keys", "theater_camera", "did_you_move", "other"],
+    "ben": ["cart", "last_night", "festival_complaint", "photo_woman", "theater_camera", "did_you_move", "other"],
+    "iris": ["moon_set", "last_night", "keys", "photo_woman", "theater_camera", "did_you_move", "other"],
     "nora": ["last_night", "did_you_move", "accusation", "keys", "rope_or_repair", "away_today", "other"],
 }
 
@@ -342,16 +351,16 @@ NPC_KNOWLEDGE = {
     "ben": ("You are Ben, the town baker. You are a little defensive: you once grumbled that the festival blocks your shop door, and you worry people will read too much into it. "
             "Everything you know (say nothing beyond this): "
             "1) You did complain that the festival stalls block your shop door; it was just grumbling. "
-            "2) Around eight last night someone knocked at your back door asking to borrow your big blue hand cart to move festival things. You passed the key out through the door. "
+            "2) Around ten past eight last night someone knocked at your back door asking to borrow your big blue hand cart to move festival things. You passed the key out through the door. "
             "You never saw their face and you honestly can't say who it was, not even from the voice. You don't know where the cart went. "
-            "3) Afterwards (around ten past eight) you went to the theater to help Iris fix her stage set. "
-            "4) The theater usually has a camera running that records rehearsals. "
+            "3) Right after that you went to the theater. From twenty past eight to twenty to nine you were on stage with Iris in a rehearsal; nobody left the stage. "
+            "4) The theater's camera takes a photo when a rehearsal ends. If they ask about the woman in the photo: she's Iris, wearing her red scarf; she had it on all evening. "
             "You don't know who took the lantern or where it is. You never guess names. You did not move the lantern."),
     "iris": ("You are Iris, the theater manager. You are blunt and a bit annoyed that people suspect you just because the theater has a golden moon. "
              "Everything you know (say nothing beyond this): "
              "1) The theater's moon is a flat painted board, nothing like the big round lantern from the square. "
-             "2) Last night Ben came over to help you fix the stage set. "
-             "3) The backstage camera may have kept photos from that time; the theater's records would show it. "
+             "2) Last night there was a rehearsal at the theater from twenty past eight to twenty to nine, and Ben was on stage with you the whole time; nobody left the stage. "
+             "3) The camera took a photo at the end of the rehearsal. If they ask about the woman in the photo: that's you, in your red scarf; you wore it all evening. "
              "4) You and Nora both have keys to the repair shop. A key only means someone could get in; it proves nothing by itself. "
              "You don't know who moved the lantern and you saw nothing of it. You never guess names. You did not move the lantern."),
     "nora_before": ("You are Nora, the gardener. You are nervous and afraid of being blamed, not a villain. "
@@ -363,8 +372,9 @@ NPC_KNOWLEDGE = {
                     "in your own words (surprise, unease, 'lots of people pass my garden', 'I wouldn't know about that'), then fall back on "
                     "your story. If asked whether it was you, deny it and repeat that you were home all evening."),
     "nora_after": ("You are Nora, the gardener. You have already admitted that you moved the moon lantern. You saw the rope was frayed and feared the wind would bring the lantern "
-                   "down on someone, so last night you borrowed the blue cart at the bakery's back door (Ben handed the key through the door without seeing you), wheeled the lantern "
-                   "over the bridge and set it down in the repair shop to repair it. You didn't ask permission first, and when everyone started talking about a thief you were scared "
+                   "down on someone. Around ten past eight you borrowed the blue cart at the bakery's back door (Ben handed the key through the door without seeing you); around twenty past "
+                   "you took the lantern down; around half past you wheeled it over the bridge; and you were mending it in the repair shop, with the light on, when the evening was over. "
+                   "You didn't ask permission first, and when everyone started talking about a thief you were scared "
                    "of being blamed. You are sorry and relieved. Never take the confession back."),
 }
 
@@ -405,23 +415,26 @@ NPC_LINES = {
         # The partner at the door, when the player asks them to ask the resident something
         "partner_asks_intro": "Let me ask one, then.",
         "press_hint": "Her story can't be checked yet. We'd need something that shows where people really were last night before we push her again.",
-        "press_hint_e5": "We know where Ben and Iris were at 20:20, but not yet when the lantern crossed the bridge. Without that, pushing her won't get us anywhere.",
-        "press_hint_both": "She's sticking to her story. If we've found anything that shows where everyone really was at 20:20, now's the time to put it to her.",
+        "press_hint_e5": "We know Ben and Iris were on stage from 20:20 to 20:40, but not yet when the lantern crossed the bridge. Without that, pushing her won't get us anywhere.",
+        "press_hint_e5_who": "We still don't know who the woman in the red scarf is. Until we do, that photo doesn't tell us much about Nora.",
+        "press_hint_both": "She's sticking to her story. If we've found anything that shows where everyone really was between 20:20 and 20:40, now's the time to put it to her.",
         "press_hint_e6": "We know when the lantern crossed the bridge, but not yet where everyone was at that moment. Let's find that before we push her again.",
         "ben_fallback": {
-            "cart": "Yes, my cart's gone. Around eight last night someone knocked at the back door and asked to borrow it for festival things. I passed the key through the door. I never saw their face, and honestly I couldn't tell you who it was.",
-            "last_night": "Around eight someone borrowed my cart through the back door; I didn't see who. Then I went over to the theater to help Iris fix her stage set.",
+            "cart": "Yes, my cart's gone. Around ten past eight last night someone knocked at the back door and asked to borrow it for festival things. I passed the key through the door. I never saw their face, and honestly I couldn't tell you who it was.",
+            "last_night": "Around ten past eight someone borrowed my cart through the back door; I didn't see who. Then I went to the theater: we rehearsed from twenty past eight to twenty to nine, and nobody left the stage.",
             "festival_complaint": "Yes, I grumbled that the stalls block my shop door. That's all it was, grumbling. I didn't touch the lantern.",
-            "theater_camera": "The theater usually has a camera running for rehearsals. If you want proof I was there, look there.",
-            "did_you_move": "Me? No. I lent out my cart, that's all, and I was at the theater with Iris.",
+            "theater_camera": "The theater's camera takes a photo when a rehearsal ends. If you want proof I was there, look there.",
+            "photo_woman": "The woman in the red scarf? That's Iris. She had that scarf on all evening.",
+            "did_you_move": "Me? No. I lent out my cart, that's all, and then I was on stage with Iris.",
             "other": "I don't know anything about that, sorry.",
         },
         "iris_fallback": {
             "moon_set": "Our moon is a flat painted board. It looks nothing like that big round lantern, so please stop pointing at my theater.",
-            "last_night": "Ben came over last night to help me fix the stage set. The backstage camera may have caught us; the theater's records would show it.",
+            "last_night": "We had a rehearsal from twenty past eight to twenty to nine. Ben was on stage with me the whole time; nobody left. The camera took a photo at the end.",
             "keys": "Yes, I have a repair shop key. So does Nora. A key just means you can get in; it doesn't prove anything.",
-            "theater_camera": "There's a camera backstage that records rehearsals. Check the theater if you want to see it.",
-            "did_you_move": "No. I was at the theater with Ben, fixing the set. Check the theater's records if you don't believe me.",
+            "theater_camera": "The camera takes a photo when a rehearsal ends. Check the theater if you want to see it.",
+            "photo_woman": "That's me, in my red scarf. I wore it all evening.",
+            "did_you_move": "No. I was on stage with Ben from twenty past eight to twenty to nine. Check the photo if you don't believe me.",
             "other": "I don't know anything about that.",
         },
         "nora_fallback": {
@@ -436,7 +449,7 @@ NPC_LINES = {
 # ---- Narrator (fixed / template text) --------------------------------------
 NARRATION = {
     "en": {
-        "opening": "Welcome to the Moon Festival. Last night the golden moon lantern vanished from the town square, and the festival starts tonight. You'll lead three investigation partners, and the Town Square is your base. Up to two partners can be out investigating at once, and you go along with one of them at a time. Time is short: the festival begins tonight. In the end, tell me who moved the lantern.",
+        "opening": "Welcome to the Moon Festival. Last night, at half past eight, people in the town square noticed the golden moon lantern was gone. At nine, someone called us. It was too dark to search, so here we are this morning, and the festival starts tonight. You'll lead three investigation partners, and the Town Square is your base. Up to two partners can be out investigating at once, and you go along with one of them at a time. Time is short: the festival begins tonight. In the end, tell me who moved the lantern.",
         "ask_name": "And you, our lead investigator: what should the team call you? You can type it on the screen, or hold down the Space bar while you say it. That's how you talk to the team all game.",
         "welcome_named": "Welcome to the team, {name}.",
         "welcome_anon": "Welcome to the team, investigator.",
@@ -468,7 +481,7 @@ NARRATION = {
         "pat_first": "You're with {active} right now. To go back to {bot}, give {bot} a shake first.",
         "time_final": "The festival is about to begin. It's time to decide: who moved the moon lantern?",
         "case_closed": "Nora's confession matches the evidence. The case is closed.",
-        "map_note": "One thing from the town map: the road from the Town Square to the Repair Shop crosses a bridge, and it takes at least ten minutes to walk from the Theater to that bridge.",
+        "map_note": "One thing from the town map: the road from the Town Square to the Repair Shop crosses a bridge.",
         "kickoff": "Before you set off, the team talks it over.",
         "huddle_wait": "The team wants to hear what you think first. Tell them, or press Skip.",
         "return_square": "{bot} walks back with you to the Town Square, where the others are waiting.",
@@ -494,6 +507,7 @@ NARRATION = {
         "repeat_confirm": "This place was already searched. Going back only repeats its clue and still uses one trip. Go anyway? (To knock on a resident's door there, going back is worth it.)",
         "repeat_cancelled": "Cancelled. {bot} stays at the {loc}, so please put them back there.",
         "e1_unlocked": "New detail for the case file: The Borrowed Cart (Ben's account).",
+        "e5_unlocked": "New detail for the case file: The Rehearsal Photo (Ben and Iris).",
         "restored": "The previous game was restored. Please check that the three partners on the table match the screen.",
         "reveal": "Here is what really happened. The moon lantern was never stolen. Nora the gardener saw its rope was worn and feared the wind would bring it down, so she borrowed Ben's cart without showing her face, wheeled the lantern over the bridge and set it down in the repair shop to mend it. When the town started talking about a thief, she panicked and said she'd been home all night.",
         "result_solved": "You got it. It was Nora.",
