@@ -53,6 +53,11 @@
   .npccard { border:1px solid var(--line); border-top:3px solid var(--c); border-radius:14px; padding:14px; background:var(--night2); display:grid; gap:10px; }
   .npchead { display:flex; align-items:baseline; gap:8px; }
   .npchead b { font:600 18px var(--serif); }
+  .npcled { font-size:12px; padding:2px 8px; border-radius:999px; border:1px solid var(--line); white-space:nowrap; }
+  .npcled.on { color:#7fd18b; border-color:#3f7a4a; background:rgba(63,122,74,.15); }
+  .npcled.on::before { content:'● '; }
+  .npcled.off { color:var(--muted, #8a8aa0); }
+  .npcled.off::before { content:'○ '; }
   .npcdot { width:12px; height:12px; border-radius:50%; background:var(--c); align-self:center; }
   .npccard input { width:100%; }
   .ambgrid { display:grid; grid-template-columns: repeat(2, minmax(260px, 1fr)); gap:14px; }
@@ -89,17 +94,17 @@
     <div class="npccard" style="--c:#2fa4e7">
       <div class="npchead"><span class="npcdot"></span><b>Ben</b><span class="small">the baker · Bakery door</span></div>
       <input data-npcvoice="ben" placeholder="Paste an ElevenLabs voice link or voice ID">
-      <div class="btnrow"><button class="primary" data-npcsave="ben">Save</button><button data-npchear="ben">🔈 Listen</button><span class="small" data-npcnow="ben"></span></div>
+      <div class="btnrow"><button class="primary" data-npcsave="ben">Save</button><button data-npchear="ben">🔈 Listen</button><span class="npcled off" data-npcled="ben">LED not connected</span><span class="small" data-npcnow="ben"></span></div>
     </div>
     <div class="npccard" style="--c:#d64545">
       <div class="npchead"><span class="npcdot"></span><b>Iris</b><span class="small">the theater manager · Theater door</span></div>
       <input data-npcvoice="iris" placeholder="Paste an ElevenLabs voice link or voice ID">
-      <div class="btnrow"><button class="primary" data-npcsave="iris">Save</button><button data-npchear="iris">🔈 Listen</button><span class="small" data-npcnow="iris"></span></div>
+      <div class="btnrow"><button class="primary" data-npcsave="iris">Save</button><button data-npchear="iris">🔈 Listen</button><span class="npcled off" data-npcled="iris">LED not connected</span><span class="small" data-npcnow="iris"></span></div>
     </div>
     <div class="npccard" style="--c:#e0b020">
       <div class="npchead"><span class="npcdot"></span><b>Nora</b><span class="small">the gardener · Garden door</span></div>
       <input data-npcvoice="nora" placeholder="Paste an ElevenLabs voice link or voice ID">
-      <div class="btnrow"><button class="primary" data-npcsave="nora">Save</button><button data-npchear="nora">🔈 Listen</button><span class="small" data-npcnow="nora"></span></div>
+      <div class="btnrow"><button class="primary" data-npcsave="nora">Save</button><button data-npchear="nora">🔈 Listen</button><span class="npcled off" data-npcled="nora">LED not connected</span><span class="small" data-npcnow="nora"></span></div>
     </div>
     </div>
     <p class="small">Find a voice in the ElevenLabs Voice Library, copy its link (or ID), paste it here and press Save. Press Listen to hear it; the resident's light on the table (Ben blue, Iris red, Nora yellow) flickers with the voice.</p>

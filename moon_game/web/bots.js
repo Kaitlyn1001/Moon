@@ -157,7 +157,18 @@ async function testLine(b, mode, text) {
 function devOf(b) { return Object.keys(HW.bindings || {}).find((d) => HW.bindings[d] === b) || null; }
 function boardOf(b) { const d = devOf(b); return (HW.boards || []).find((x) => x.device_id === d && x.connected); }
 
-async function loadHW() { HW = await api("/api/hw/status"); renderHW(); renderShakeLive(); }
+async function loadHW() { HW = await api("/api/hw/status"); renderHW(); renderShakeLive(); renderNpcLeds(); }
+
+// The residents' lights board ("npc-lights", firmware/npc_lights): one badge on each resident's card
+function renderNpcLeds() {
+  const on = (HW.boards || []).some((b) => b.device_id === "npc-lights" && b.connected);
+  $$("[data-npcled]").forEach((el) => {
+    el.classList.toggle("on", on);
+    el.classList.toggle("off", !on);
+    el.textContent = on ? "LED connected" : "LED not connected";
+    el.title = on ? "Its light flickers when you press Listen" : "Plug in the residents' lights board (USB)";
+  });
+}
 
 function renderHW() {
   if (!CFG) return;
