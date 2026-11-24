@@ -237,6 +237,23 @@ Nov 9–15 2026) so work can continue on any machine.
   page shows a practice banner with "Skip practice" (`/api/game/practice_skip`) and the Theater picture while he
   stands there. `finish_introduction` waits until the practice is done or skipped.
 
+## The ending (author, 2026-11-24; replaces the door confession and the one-step answer)
+- **One early accusation** while clues are still missing (`engine.accuse_mode()` = "early"; the page's button says
+  "Accuse (one chance)"). Ben or Iris → that resident is offended (`state.accuse.offended`): at their door they shut it
+  without a word (`offended_door`); the game goes on. Nora → the reason must hold (`engine.reason_holds`: the rehearsal
+  photo with the woman identified + the bell tower log, or the keys + the light in the repair shop, all found); if it
+  does → Nora explains; if not → she denies and the chance is used up (`accuse_mode` "none").
+- **All clues found** (`engine.all_clues_found`: the five places, the photo's woman identified, and Ben's account unless
+  Ben is offended): the partner says `all_found`; at the next square talk there are no "where next" plans — the leader
+  sums up (`final_sum_up`) and urges the final accusation (`final_urge`, `accuse.final_ready`). Time running out also
+  opens the final accusation.
+- **Final accusation**: Ben or Iris → that resident calls the player a fool (`fool_ben` / `fool_iris`), case failed,
+  reveal shown. Nora (no reason needed) → `_nora_explains` (phase `nora_decision`): she only wanted to repair it → the
+  player chooses on the decision screen or says it (`dialogue.parse_belief`): believe → solved (`result_believe`);
+  hand her to the police → failed (`result_police`), reveal shows why it was a repair.
+- **Nora never confesses at her door** any more; she keeps her lie, and the partner's hint says to accuse properly.
+  The old confession / finale code is still there but no longer reached.
+
 ## Running
 - Mac (author's): a LaunchAgent keeps http://localhost:8020 running; restart with `moon_game/start.sh`.
 - Windows: double-click `moon_game/start_windows.bat` (needs Python 3; installs `anthropic` and `pyserial`).

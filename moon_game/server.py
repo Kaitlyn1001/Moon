@@ -777,6 +777,14 @@ class Handler(BaseHTTPRequestHandler):
             text = (b.get("text") or "").strip()
             if not text:
                 return 400, {"error": "empty"}
+            if e.state.get("phase") == "nora_decision":
+                e.add_line("player", text, kind="player")
+                choice = D.parse_belief(text)
+                if choice is None:
+                    return {"ok": True, "script": {"id": e.new_script(), "purpose": "ask", "items": [
+                        {"speaker": "narrator", "kind": "fixed", "text": C.NARRATION["en"]["decide_again"]}]}}
+                out = e.decide(choice)
+                return {**out, "purpose_reveal": True}
             if e.state.get("visit"):
                 return ask_at_door(text)
             hw = e.state.get("huddle_wait") or {}
@@ -838,6 +846,8 @@ class Handler(BaseHTTPRequestHandler):
             return {"ok": not errors, "fields": errors, "message": e.readback(clean)}
         if path == "/api/answer/submit":
             return e.submit_answer(b.get("answer") or {}, bool(b.get("confirmed")))
+        if path == "/api/answer/decide":
+            return e.decide(bool(b.get("believe")))
         if path == "/api/reveal_done":
             return e.finish_reveal()
         # --- settings

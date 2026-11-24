@@ -19,7 +19,7 @@ import uuid
 from . import content as C
 
 PHASES = ["setup", "introduction", "investigation", "final_discussion",
-          "answer_confirmation", "reveal", "ended"]
+          "answer_confirmation", "reveal", "ended", "nora_decision"]
 REPORT_TIMEOUT_S = 150          # a report that never signals "done" stops blocking scans after this
 KNOCK_COOLDOWN_S = 10         # the same partner can't knock on the same door again within this time
 SIM_UID_PREFIX = "SIM:"         # simulated cards: "SIM:bakery" (unknown sim card: "SIM:UNKNOWN")
@@ -156,6 +156,8 @@ class GameEngine:
             "huddles": [],                 # the Detective's summary of each square huddle, shown under its clue
             "huddle_wait": None,           # {"move", "returner", "kickoff"}: the team waits to hear the player's view
             "nora": {"confessed": False, "pressed_without_evidence": 0, "home_announced": False},
+            # The ending (author, 2026-11-24): one early accusation; the final one once every clue is in
+            "accuse": {"early_used": False, "early": None, "offended": None, "final_ready": False},
             "content_updated": False,
             "created": _now(),
         }
@@ -218,6 +220,45 @@ class GameEngine:
         b = self.state["bots"][bot_id]
         b["steps"], b["tired"] = 0, False
         b["tire_at"] = self.rng.randint(*C.TIRED_STEPS)
+
+    def accuse_state(self):
+        return self.state.setdefault("accuse", {"early_used": False, "early": None, "offended": None, "final_ready": False})
+
+    def required_clues(self):
+        """Every clue the team can still get: the five places, Ben's account of the cart (unless Ben was wrongly
+        accused and won't talk any more) and who the woman in the photo is (Ben or Iris can say)."""
+        req = [C.LOCATIONS[l]["evidence"] for l in C.LOCATION_IDS if l != C.HUB]
+        stages = [("E5", 2)]
+        if self.accuse_state().get("offended") != "ben":
+            stages.append(("E1", 2))
+        return req, stages
+
+    def all_clues_found(self):
+        st = self.state
+        req, stages = self.required_clues()
+        if any(e not in st["unlocked"] for e in req):
+            return False
+        return all(st["unlocked"][e].get("stage", 1) >= n for e, n in stages)
+
+    def accuse_mode(self):
+        """'final' once every clue is in and the team has talked it over (or time is up); 'early' while the one
+        early accusation is unused; otherwise 'none' (keep investigating)."""
+        a = self.accuse_state()
+        if a.get("final_ready") or self.state["notices"].get("time_up"):
+            return "final"
+        return "none" if a.get("early_used") else "early"
+
+    def reason_holds(self, reason):
+        """An early accusation of Nora must be backed by evidence the team has actually found: the rehearsal
+        photo (with the woman known to be Iris) + the bell tower log, or the keys + the light in the repair shop."""
+        st, t = self.state, (reason or "").lower()
+        photo = re.search(r"photo|picture|rehears|on stage|scarf|ben and iris|iris and ben", t)
+        log = re.search(r"bell ?tower|\blog\b|watchman|bridge|20[:.]?30|8[:.]?30|half past|crossed", t)
+        keys = re.search(r"\bkeys?\b", t)
+        light = re.search(r"light|lamp|20[:.]?40|8[:.]?40|twenty to nine|repair shop", t)
+        route_a = photo and log and self.e5_identified() and "E6" in st["unlocked"]
+        route_b = keys and light and self.e5_identified() and "E3" in st["unlocked"]
+        return bool(route_a or route_b)
 
     def e5_identified(self):
         """The woman in the rehearsal photo is known to be Iris (asked Ben or Iris)."""
@@ -391,7 +432,11 @@ class GameEngine:
                 "visit": ({**st["visit"], "npc_name": C.NPCS[st["visit"]["npc"]]["en"]} if st.get("visit") else None),
                 "nora_home": self.nora_home(),
                 "content_updated": bool(st.get("content_updated")),
-                "can_submit": st["move_seq"] >= 1 and st["phase"] in ("investigation", "final_discussion"),
+                "accuse_mode": self.accuse_mode(),
+                "offended": (st.get("accuse") or {}).get("offended"),
+                "all_clues": self.all_clues_found(),
+                "can_submit": (st["move_seq"] >= 1 and st["phase"] in ("investigation", "final_discussion")
+                               and self.accuse_mode() != "none"),
                 "register_target": self.register_target,
             }
             return out
@@ -791,6 +836,8 @@ class GameEngine:
                 others = [C.bot_name(x, lang) for x in self.at_square()]
                 text = self.N("tip_tired", bot=bname, others=" or ".join(others) or "a partner")
             items.append({"speaker": "narrator", "kind": "fixed", "text": text})
+        if new_evidence:
+            self._all_found_line(bot_id, items)
         self._log("move_committed", bot=bot_id, location=loc, seq=seq, evidence=new_evidence, repeat=repeat,
                   steps=b["steps"], tired=b["tired"], source=source)
         self._save()
@@ -968,7 +1015,7 @@ class GameEngine:
                               "huddle": {"evidence": "E0", "move": 0, "kickoff": True, "speaker": leader}})
                 items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("next_step")})
                 purpose = "huddle3"
-            elif w.get("stage", 1) == 1 and not st["notices"].get("time_up"):
+            elif w.get("stage", 1) == 1 and not st["notices"].get("time_up") and not self.all_clues_found():
                 first, second = self._huddle_cast(seq, returner)[:2]
                 if w.get("wake") and view:
                     # The player just told the partners at the square what happened: they react to it first
@@ -990,10 +1037,17 @@ class GameEngine:
                     huddle = {"evidence": clues[-1] if clues else (C.LOCATIONS[places[-1]]["evidence"] if places else "E0"),
                               "move": seq, "place": places[-1] if places else None, "partner": returner}
                 huddle["speaker"] = leader
-                items.append({"speaker": leader, "kind": "llm", "mode": "huddle_summary", "player_question": view,
-                              "huddle": huddle})
+                # Nothing left to search: no "where next" plans; the leader sums up what fits, then asks for the call
+                final_talk = self.all_clues_found() and not st["notices"].get("time_up") and not w.get("kickoff")
+                items.append({"speaker": leader, "kind": "llm", "mode": "final_sum_up" if final_talk else "huddle_summary",
+                              "player_question": view, "huddle": huddle})
                 if st["notices"].get("time_up"):
                     items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("time_final")})
+                elif self.all_clues_found():
+                    # Everything that can be found is in: the Detective (or the leader) urges the final accusation
+                    self.accuse_state()["final_ready"] = True
+                    items.append({"speaker": leader, "kind": "fixed", "text": self.N("final_urge")})
+                    self._log("final_ready")
                 else:
                     if st["nora"]["confessed"] and not st["notices"].get("submit_hint"):
                         st["notices"]["submit_hint"] = True
@@ -1122,6 +1176,18 @@ class GameEngine:
             # the team is here → the narrator says how many questions the player has.
             # The door opens (sound, once), then the resident speaks
             items.append({"speaker": "narrator", "kind": "sfx", "sfx": "door_open", "text": ""})
+            if npc == self.accuse_state().get("offended"):
+                # Wrongly accused: they open, see who it is, and shut the door without a word
+                st["visit"] = None
+                items.append({"speaker": "narrator", "kind": "fixed", "text": self.L("offended_door", npc=info["en"])})
+                st["active"] = bot_id
+                self._log("knock_offended", bot=bot_id, npc=npc, source=source)
+                self._save()
+                res = {"ok": True, "status": "knock_no_answer", "bot_id": bot_id, "npc": npc, "location": door,
+                       "message": items[-1]["text"], "script": {"id": sid, "purpose": "knock", "items": items}}
+                self._emit({"type": "scan_result", **res, "source": source})
+                self._emit({"type": "state"})
+                return res
             if npc == "nora" and st["nora"]["confessed"]:
                 greet_key = "greet_nora_after"
             else:
@@ -1206,38 +1272,35 @@ class GameEngine:
                     if not reply or DENY_RE.search(reply):
                         reply = self.L("nora_after_did")
                 elif challenge:
-                    if self.e5_identified() and "E6" in st["unlocked"] and confronted:
-                        nora["confessed"] = True
-                        nora["confession_known_by"] = sorted(set(self._group()) | {bot_id})
-                        reply = self.L("nora_confession")
-                        self._log("nora_confessed")
-                    else:
-                        # Her own words about what was actually asked (playtest: the fixed denial ignored
-                        # the question), but the fixed story must be in it: home all evening.
-                        fixed = self.L("nora_denial") if topics & {"did_you_move", "accusation"} else self.L("nora_lie")
-                        if not reply:
-                            reply = fixed
-                        elif not re.search(r"\bhome\b", reply, re.I):
-                            reply = reply + " " + self.L("nora_lie")
-                        nora["pressed_without_evidence"] += 1
-                        both = self.e5_identified() and "E6" in st["unlocked"]
-                        if nora["pressed_without_evidence"] >= (1 if both else 2):
-                            # Stop a pointless argument: the partner at the door says what's missing
-                            # The hint only mentions what the team has actually found
-                            has5, has6 = "E5" in st["unlocked"], "E6" in st["unlocked"]
-                            if both:
-                                key = "press_hint_both"
-                            elif has5 and not self.e5_identified():
-                                key = "press_hint_e5_who"         # the woman in the photo is still unknown
-                            elif has5:
-                                key = "press_hint_e5"
-                            else:
-                                key = "press_hint_e6" if has6 else "press_hint"
-                            extra.append({"speaker": bot_id, "kind": "fixed", "text": self.L(key)})
+                    # She never admits it at her door (author, 2026-11-24): only a proper accusation makes her
+                    # explain (see accuse / _nora_explains)
+                    # Her own words about what was actually asked (playtest: the fixed denial ignored
+                    # the question), but the fixed story must be in it: home all evening.
+                    fixed = self.L("nora_denial") if topics & {"did_you_move", "accusation"} else self.L("nora_lie")
+                    if not reply:
+                        reply = fixed
+                    elif not re.search(r"\bhome\b", reply, re.I):
+                        reply = reply + " " + self.L("nora_lie")
+                    nora["pressed_without_evidence"] += 1
+                    both = self.e5_identified() and "E6" in st["unlocked"]
+                    if nora["pressed_without_evidence"] >= (1 if both else 2):
+                        # Stop a pointless argument: the partner at the door says what's missing
+                        # The hint only mentions what the team has actually found
+                        has5, has6 = "E5" in st["unlocked"], "E6" in st["unlocked"]
+                        if both:
+                            key = "press_hint_both"
+                        elif has5 and not self.e5_identified():
+                            key = "press_hint_e5_who"         # the woman in the photo is still unknown
+                        elif has5:
+                            key = "press_hint_e5"
+                        else:
+                            key = "press_hint_e6" if has6 else "press_hint"
+                        extra.append({"speaker": bot_id, "kind": "fixed", "text": self.L(key)})
                 elif not reply:
                     reply = self._npc_fallback("nora", topics)
             items.append({"speaker": npc, "kind": "fixed", "text": reply})
             items.extend(extra)
+            self._all_found_line(bot_id, items)
             v["questions_left"] -= 1
             v["asked"] += 1
             self._log("npc_answer", npc=npc, topics=sorted(topics))
@@ -1352,6 +1415,8 @@ class GameEngine:
             st = self.state
             if st["move_seq"] < 1:
                 return {"ok": False, "error": "need_one_move"}
+            if self.accuse_mode() == "none":
+                return {"ok": False, "error": "early_used"}
             if st["phase"] not in ("investigation", "final_discussion"):
                 return {"ok": False, "error": "wrong_phase"}
             if self._reporting_active():
@@ -1383,16 +1448,19 @@ class GameEngine:
         who = ans.get("who")
         reason = str(ans.get("reason") or "").strip()[:600]
         errors = [] if who in C.WHO_OPTIONS else ["who"]
+        if self.accuse_mode() == "early" and who == C.CORRECT_WHO and not reason:
+            errors.append("reason")              # naming Nora early needs a reason
         return {"who": who, "reason": reason}, errors
 
     def readback(self, ans):
         who = C.WHO_OPTIONS.get(ans.get("who"), (None, "nobody yet"))[1]
-        return self.N("answer_readback", who=who)
+        key = "answer_readback_early" if self.accuse_mode() == "early" else "answer_readback"
+        return self.N(key, who=who)
 
     @staticmethod
-    def grade(ans):
+    def grade(ans, level=None):
         ok = ans["who"] == C.CORRECT_WHO
-        return {"level": "solved" if ok else "wrong", "who_ok": ok}
+        return {"level": level or ("solved" if ok else "wrong"), "who_ok": ok}
 
     def submit_answer(self, ans, confirmed):
         """Only an explicitly confirmed, fully structured answer is graded — exactly once."""
@@ -1405,13 +1473,95 @@ class GameEngine:
                 return {"ok": False, "error": "invalid", "fields": errors}
             if not confirmed:
                 return {"ok": False, "error": "not_confirmed", "readback": self.readback(clean)}
-            return self._grade_and_reveal(clean)
+            if self.accuse_mode() == "early":
+                return self._early_accusation(clean)
+            if clean["who"] != C.CORRECT_WHO:
+                # The final accusation is wrong: the accused calls the player a fool; the case is lost
+                return self._grade_and_reveal(clean, level="wrong",
+                                              lead=[{"speaker": clean["who"], "kind": "fixed",
+                                                     "text": self.L(f"fool_{clean['who']}")}])
+            return self._nora_explains(clean)
 
-    def _grade_and_reveal(self, clean, by_confession=False):
+    def _all_found_line(self, bot_id, items):
+        """The moment the last clue that can still be found is in, the partner with the player says so (once)."""
+        st = self.state
+        if self.all_clues_found() and not st["notices"].get("all_found") and self.accuse_mode() != "final":
+            st["notices"]["all_found"] = True
+            items.append({"speaker": bot_id, "kind": "fixed", "text": self.N("all_found")})
+            self._log("all_clues_found")
+
+    def _back_to_play(self):
+        st = self.state
+        st["phase"] = st.get("prev_phase") or "investigation"
+        if st["phase"] not in ("investigation", "final_discussion"):
+            st["phase"] = "investigation"
+
+    def _early_accusation(self, clean):
+        """The one accusation before every clue is in (lock held)."""
+        st = self.state
+        a = self.accuse_state()
+        a["early_used"] = True
+        who = clean["who"]
+        sid = self._new_script_id()
+        if who != C.CORRECT_WHO:
+            a["offended"] = who
+            a["early"] = {**clean, "result": "wrong"}
+            self._back_to_play()
+            name = C.WHO_OPTIONS[who][1]
+            items = [{"speaker": "narrator", "kind": "fixed", "text": self.N("early_wrong", who=name)}]
+            self._log("early_accusation", who=who, result="wrong")
+            self._save()
+            self._emit({"type": "state"})
+            return {"ok": True, "early": True, "result": "wrong", "script": {"id": sid, "purpose": "early", "items": items}}
+        if not self.reason_holds(clean["reason"]):
+            a["early"] = {**clean, "result": "weak"}
+            self._back_to_play()
+            items = [{"speaker": "narrator", "kind": "fixed", "text": self.N("early_weak")},
+                     {"speaker": "nora", "kind": "fixed", "text": self.L("nora_denial")},
+                     {"speaker": "narrator", "kind": "fixed", "text": self.N("early_weak_after")}]
+            self._log("early_accusation", who=who, result="weak", reason=clean["reason"])
+            self._save()
+            self._emit({"type": "state"})
+            return {"ok": True, "early": True, "result": "weak", "script": {"id": sid, "purpose": "early", "items": items}}
+        a["early"] = {**clean, "result": "right"}
+        self._log("early_accusation", who=who, result="right", reason=clean["reason"])
+        return self._nora_explains(clean)
+
+    def _nora_explains(self, clean):
+        """Nora was named and the case holds: she explains she only wanted to repair the lantern. The player then
+        decides whether to believe her (decide)."""
+        st = self.state
+        st["final_answer"] = clean
+        st["visit"] = None
+        st["huddle_wait"] = None
+        st["phase"] = "nora_decision"
+        self._log("phase", phase="nora_decision")
+        sid = self._new_script_id()
+        items = [{"speaker": "narrator", "kind": "fixed", "text": self.N("nora_named")},
+                 {"speaker": "nora", "kind": "fixed", "text": self.L("nora_explains")},
+                 {"speaker": "narrator", "kind": "fixed", "text": self.N("decide_prompt")}]
+        self._save()
+        self._emit({"type": "state"})
+        return {"ok": True, "decision": True, "script": {"id": sid, "purpose": "decision", "items": items}}
+
+    def decide(self, believe):
+        """Believe Nora (she only wanted to repair it: the case is solved) or hand her to the police (lost)."""
+        with self.lock:
+            st = self.state
+            if st["phase"] != "nora_decision":
+                return {"ok": False, "error": "wrong_phase"}
+            clean = dict(st.get("final_answer") or {"who": C.CORRECT_WHO, "reason": ""})
+            clean["believed"] = bool(believe)
+            self._log("nora_decision", believe=bool(believe))
+            return self._grade_and_reveal(clean, level="solved" if believe else "police")
+
+    def _grade_and_reveal(self, clean, by_confession=False, level=None, lead=None):
         """Grade a confirmed answer once, switch to the reveal and return its script (lock held).
+        level: "solved" (believed Nora), "police" (named Nora but handed her over), "wrong" (named Ben/Iris).
+        lead: lines said before the narrator (the wrongly accused resident).
         by_confession: the case was closed by Nora's confession (the team already reacted)."""
         st = self.state
-        g = self.grade(clean)
+        g = self.grade(clean, level)
         lang = "en"
         found = [e for e in C.EVIDENCE_IDS if e in st["unlocked"]]
         missed_key = [e for e in ("E5", "E6") if e not in st["unlocked"]]
@@ -1430,14 +1580,16 @@ class GameEngine:
         self._log("answer_submitted", answer=clean, level=g["level"], by_confession=by_confession)
         self._log("phase", phase="reveal")
         sid = self._new_script_id()
-        first = self.N("result_solved") if g["who_ok"] else self.N("result_wrong", who=who_name)
+        first = (self.N("result_believe") if g["level"] == "solved" else self.N("result_police") if g["level"] == "police"
+                 else self.N("result_wrong", who=who_name))
         items = [{"speaker": "narrator", "kind": "fixed", "text": self.N("case_closed")}] if by_confession else []
+        items = list(lead or []) + items
         items += [{"speaker": "narrator", "kind": "fixed", "text": first},
                   {"speaker": "narrator", "kind": "fixed", "text": C.REVEAL_REASONING[lang][0] + " " + C.REVEAL_REASONING[lang][1]},
                   {"speaker": "narrator", "kind": "fixed", "text": self.N("reveal")}]
         if not by_confession:
             # At most two bots react, one sentence each (after a confession they already did)
-            for b in (["bot_1", "bot_3"] if g["who_ok"] else ["bot_2", "bot_3"]):
+            for b in (["bot_1", "bot_3"] if g["level"] == "solved" else ["bot_2", "bot_3"]):
                 items.append({"speaker": b, "kind": "llm", "mode": "reveal_reaction"})
         self._save()
         self._emit({"type": "state"})

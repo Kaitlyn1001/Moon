@@ -2,8 +2,10 @@
 // every rule decision (moves, clues, phase, verdict) is made by the server's game engine.
 
 const PHASES = { setup: "Setup", introduction: "Opening", investigation: "Investigating", final_discussion: "Final discussion",
-  answer_confirmation: "Confirming answer", reveal: "Reveal", ended: "Case closed" };
-const VERDICT = { solved: "Case solved", wrong: "Not this time" };
+  answer_confirmation: "Confirming answer", nora_decision: "Your decision", reveal: "Reveal", ended: "Case closed" };
+const VERDICT = { solved: "Case solved", wrong: "Case failed", police: "Case failed" };
+// What the accuse button does right now (the ending, author 2026-11-24)
+const ACCUSE_LABEL = { early: "Accuse (one chance)", final: "Final accusation", none: "Accusation used" };
 
 let S = null;          // public state from the server
 let K = null;          // content (names, colours, places)
@@ -196,6 +198,10 @@ function render() {
   $("#askTarget").classList.toggle("hidden", !!v);
   $("#txt").placeholder = v ? `Hold Space to ask ${v.npc_name}, or type here…` : "Hold Space to talk, or type a question here…";
   $("#btnSubmit").disabled = !S.can_submit || S.reporting;
+  $("#btnSubmit").textContent = ACCUSE_LABEL[S.accuse_mode] || "Submit conclusion";
+  $("#btnSubmit").title = S.accuse_mode === "none" ? "You've used your one early accusation. Find the remaining clues; then the team will ask for your final accusation." : "";
+  $("#btnSubmit").classList.toggle("final", S.accuse_mode === "final");
+  $("#decisionModal").classList.toggle("hidden", !(S.phase === "nora_decision" && !runningScript));
   $("#reportingHint").classList.toggle("hidden", !S.reporting);
   $("#huddleBanner").classList.toggle("hidden", !(S.huddle_wait && !runningScript && !asking));
   $("#thinkingBanner").classList.toggle("hidden", !asking);
@@ -328,8 +334,8 @@ function renderResult() {
   const r = S.result;
   $("#resultWrap").classList.toggle("hidden", !r);
   if (!r) return;
-  const sub = r.by_confession ? "You confronted Nora with the photo and the bell tower log, and she confessed."
-    : r.who_ok ? "You named Nora, and the evidence backs you up."
+  const sub = r.level === "solved" ? "You named Nora and believed her: she only wanted to repair the lantern. Nobody stole the moon."
+    : r.level === "police" ? "You named Nora, but handed her over to the police. She really did only want to repair it."
     : `You named ${esc(r.who_name)}. It's an easy mistake: ${esc(r.who_name)} had a reason to look suspicious. Here is how the clues point to Nora.`;
   card.innerHTML = `<div class="verdict ${r.level}">${VERDICT[r.level]}</div><div class="small">${sub}</div>
     <div class="facts">
@@ -528,6 +534,7 @@ async function ask(text, botId) {
     return;
   }
   if (r.suggest_submit) { openAnswer(); return; }
+  if (r.result) { playReveal(r); return; }        // "I believe her" / "the police", said out loud
   if (r.script) {
     if (r.script.purpose === "intro2") { await finishIntro(r.script); return; }
     if (["huddle2", "huddle3"].includes(r.script.purpose)) { S.huddle_wait = false; render(); refresh(); playMove({ script: r.script }); return; }
@@ -582,6 +589,12 @@ document.addEventListener("keyup", (e) => {
 // "Who moved the moon lantern?" — Nora / Ben / Iris. The choice is read back and must be confirmed.
 let answerFormReady = false;
 function fillAnswerForm() {
+  const early = S && S.accuse_mode === "early";
+  $("#ansTitle").textContent = early ? "Accuse someone now?" : "Final accusation: who moved the moon lantern?";
+  $("#ansHelp").textContent = early
+    ? "You get ONE accusation before all the clues are in. Name the wrong person and they won't speak to you again. If you name Nora, say which clues prove it."
+    : "Pick one person. You can say it or type it. Nothing is revealed until you confirm.";
+  $("#ansReason").placeholder = early ? "Which clues prove it? (needed if you name Nora now)" : "e.g. which clues convinced you, and why…";
   $$("#ansWho input").forEach((x) => { x.checked = false; x.onchange = () => updateReadback(true); });
   $("#ansReason").value = "";
   $("#ansText").value = "";
@@ -605,7 +618,13 @@ async function updateReadback(speak) {
 
 async function openAnswer() {
   const r = await api("/api/answer/open", {});
-  if (!r.ok) { toast(r.error === "need_one_move" ? "Search at least one place before giving your conclusion." : r.error === "reporting" ? "A clue is still being reported — one moment." : r.error); return; }
+  if (!r.ok) {
+    toast(r.error === "need_one_move" ? "Search at least one place before giving your conclusion."
+      : r.error === "reporting" ? "A clue is still being reported — one moment."
+      : r.error === "early_used" ? "You've used your one early accusation. Find the remaining clues first."
+      : r.error);
+    return;
+  }
   await refresh();
   fillAnswerForm();
 }
@@ -626,13 +645,34 @@ async function submitAnswer() {
   const rb = await updateReadback();
   if (!rb.ok) return;
   const r = await api("/api/answer/submit", { answer: formAnswer(), confirmed: true });
-  if (!r.ok) { toast(r.error); return; }
+  if (!r.ok) {
+    toast(r.fields && r.fields.includes("reason") ? "Naming Nora now needs a reason: which clues prove it?" : r.error);
+    return;
+  }
   $("#answerModal").classList.add("hidden");
+  await refresh();
+  if (r.early || r.decision) {
+    // The early accusation (the game goes on), or Nora explaining before your decision
+    await playScript(r.script);
+    refresh();
+    return;
+  }
+  await playReveal(r);
+}
+
+async function playReveal(r) {
   await refresh();
   $("#resultCard").scrollIntoView({ behavior: "smooth" });
   await playScript(r.script);
   await api("/api/reveal_done", {});
   refresh();
+}
+
+async function decide(believe) {
+  $("#decisionModal").classList.add("hidden");
+  const r = await api("/api/answer/decide", { believe });
+  if (!r.ok) { toast(r.error); refresh(); return; }
+  await playReveal(r);
 }
 
 // ------------------------------------------------------------------ developer panel
@@ -737,6 +777,8 @@ function wire() {
   $("#btnContinue").onclick = continueDiscussion;
   $("#btnReplay").onclick = async () => { const r = await api("/api/replay", { bot_id: S.selected_bot_id }); if (r.script) playScript(r.script); };
   $("#btnSubmit").onclick = openAnswer;
+  $("#decBelieve").onclick = () => decide(true);
+  $("#decPolice").onclick = () => decide(false);
   $("#confirmYes").onclick = () => answerConfirm(true);
   $("#confirmNo").onclick = () => answerConfirm(false);
   $("#ansParse").onclick = parseAnswer;

@@ -28,7 +28,7 @@ DEFAULT_SHARED_RULES = {
 # Sentence caps are loose on purpose: in-character exclamations ("Hmph.", "Ooh, hi!") count as
 # sentences, and a tight cap cut lines off mid-thought. The word budget below keeps lines short.
 MAX_SENTENCES = {"intro": 4, "discovery": 3, "response": 3, "answer": 3, "final_discussion": 4, "reveal_reaction": 2,
-                 "recap": 9, "huddle_ask": 2, "visit_greet": 3, "visit_aside": 3, "visit_close": 3, "visit_partner_ask": 3,
+                 "recap": 9, "final_sum_up": 4, "huddle_ask": 2, "visit_greet": 3, "visit_aside": 3, "visit_close": 3, "visit_partner_ask": 3,
                  "chime": 3, "huddle_recap": 2, "huddle_probe": 3, "huddle_probe_reply": 4, "huddle_opinion": 3,
                  "huddle_challenge": 3, "huddle_rebut": 3, "huddle_third": 4, "huddle_summary": 2,
                  "confession_recap": 4, "confession_reaction": 3, "case_closed": 5, "npc": 4,
@@ -39,7 +39,7 @@ MAX_SENTENCES = {"intro": 4, "discovery": 3, "response": 3, "answer": 3, "final_
 # (2026-11-16: "the huddle is too short"), each still short, so it sounds like a conversation.
 WHERE_RE = re.compile(r"(where|which place|next|go first|start|investigate|search|去哪|下一步|先去|从哪|调查哪)", re.I)
 MAX_WORDS = {"intro": 26, "discovery": 32, "response": 35, "answer": 35, "final_discussion": 55, "reveal_reaction": 25,
-             "recap": 120, "huddle_ask": 22, "visit_greet": 28, "visit_aside": 22, "visit_close": 30, "visit_partner_ask": 30,
+             "recap": 120, "final_sum_up": 55, "huddle_ask": 22, "visit_greet": 28, "visit_aside": 22, "visit_close": 30, "visit_partner_ask": 30,
              "chime": 18, "huddle_recap": 30, "huddle_probe": 24, "huddle_probe_reply": 35, "huddle_opinion": 30,
              "huddle_challenge": 30, "huddle_rebut": 28, "huddle_third": 35, "huddle_summary": 32,
              "confession_recap": 40, "confession_reaction": 22, "case_closed": 55, "npc": 55,
@@ -288,6 +288,7 @@ MODE_INSTRUCTIONS = {
         "visit_greet": "You came with the player to this resident's door. The resident has just opened it and greeted you (their words are the last line in recent_dialogue). Reply to their greeting in TWO short sentences at most: if open_visit shows no earlier visits, introduce yourself and the player by name and say the team is looking into the missing lantern; if there were earlier visits, apologise for coming back. Don't mention how many questions (you'll say that next). It is daytime. No accusations, and don't ask the questions yourself.",
         "visit_aside": "The resident just answered the player's question. You are standing beside the player: say one quiet line to the player (not to the resident) pointing out something worth noticing in that answer, or what might be worth asking next. Don't invent anything the resident didn't say.",
         "recap": "The player asked what the team knows so far. Give a clear, organised recap in at most seven short spoken sentences, one point each: first the solid facts from the clues found (say which place each came from), then what residents have said (testimony, not proof, and whether anyone admitted anything), then the biggest open question, and finally which places are still unsearched. Use unlocked_evidence, resident_statements, team_huddle_notes and whole_game_dialogue; include nothing that hasn't been found or said. Don't name the culprit unless a resident has admitted it.",
+        "final_sum_up": "Every clue the team can find is in; there is nowhere left to search, so do NOT suggest a place or who goes where. In two or three short sentences, sum up for the player which clues fit together and what each one rules out or shows, keeping facts apart from guesses. Do not name who did it: the player makes the final accusation next.",
         "huddle_ask": "The team is gathered at the Town Square. Turn to the player and ask them, by name if you know it, in ONE short sentence, what they make of it now. No view or suggestion of your own: this is the player's turn to talk. If time_is_up is true, ask who they think moved the lantern.",
         "huddle_recap": "You just came back to the Town Square from your outing (last_trip: places, clues, doors), and the partners there gather round. In one or two short sentences, tell them the single most important thing you found or heard. Don't list everything, and don't suggest where to go next.",
         "huddle_probe": "Team huddle at the Town Square. respond_to.partner has just told the team about their trip (respond_to.their_last_line). Speak to them by name and ask them ONE pointed question about it, through your own method (for example: how exactly someone said something, what the place looked like, what didn't fit, what they forgot to ask). One or two short sentences. Don't summarise what they said, and don't propose a next trip yet.",
@@ -518,6 +519,7 @@ def fallback_line(engine, bot_id, mode, player_question=None, evidence_id=None):
         "time_warning": "We'd better hurry. The festival is about to start.",
         "time_up": "That's every place searched, and the festival is about to begin. Let's head back to the square and decide.",
         "huddle_ask": f"{st.get('player_name') or 'Investigator'}, what do you make of it so far?",
+        "final_sum_up": "We have every clue now. Let's line them up: who was where, and when, and what the lantern was moved for.",
         "huddle_recap": "We're back. What we found is on the evidence board now.",
         "huddle_opinion": "Let's check that against the board before we pick the next place.",
         "huddle_summary": ("Let's keep facts and guesses apart. Places we haven't searched yet: "
@@ -858,3 +860,18 @@ def npc_turn(engine, question, history_lines=8, asked_by_partner=False):
     except Exception as e:
         return {"topics": rules, "reply": "", "source": "rules", "error": f"{type(e).__name__}: {e}"[:300],
                 "directed_at": "resident"}
+
+
+# ---------------------------------------------------------------------------- the ending
+POLICE_RE = re.compile(r"police|arrest|guilty|lock her up|hand her (over|in)|turn her in|don'?t believe|do not believe|"
+                       r"not believe|she'?s lying|liar|警察|不相信|不信", re.I)
+BELIEVE_RE = re.compile(r"\bbelieve\b|trust her|she'?s (telling the )?truth|let her go|innocent|forgive|相信|信她|无罪", re.I)
+
+
+def parse_belief(text):
+    """The player's answer to "do you believe Nora?": True (believe), False (police), None (unclear)."""
+    if POLICE_RE.search(text or ""):
+        return False
+    if BELIEVE_RE.search(text or ""):
+        return True
+    return None

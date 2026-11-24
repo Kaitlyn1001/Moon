@@ -257,3 +257,8 @@ body.cinema .stage .line.fading { opacity: 0; }
 /* What to do right now (currentStep in game.js) */
 .tripbar .stepnow { display: inline-block; margin-bottom: calc(3 * var(--u)); font-size: calc(15 * var(--u)); color: #5a3d12; }
 .tripbar .stepnow b { color: #a5621b; text-transform: uppercase; letter-spacing: .04em; margin-right: calc(4 * var(--u)); }
+
+/* the ending: final accusation stands out; the believe / police choice */
+.submitBtn.final { background: #c0392b; box-shadow: 0 0 0 calc(4 * var(--u)) rgba(192, 57, 43, .25); }
+.decideRow { justify-content: center; gap: calc(16 * var(--u)); margin-top: calc(18 * var(--u)); }
+.decideRow button { font-size: calc(18 * var(--u)); padding: calc(12 * var(--u)) calc(26 * var(--u)); }

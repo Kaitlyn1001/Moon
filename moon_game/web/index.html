@@ -150,8 +150,8 @@
 </div></div>
 
 <div class="modal hidden" id="answerModal"><div class="box">
-  <h2>Who moved the moon lantern?</h2>
-  <p class="small">Pick one person. You can say it or type it. Nothing is revealed until you confirm.</p>
+  <h2 id="ansTitle">Who moved the moon lantern?</h2>
+  <p class="small" id="ansHelp">Pick one person. You can say it or type it. Nothing is revealed until you confirm.</p>
   <div class="row">
     <button class="mic" id="ansRec" title="Say who you think it was">🎙</button>
     <input type="text" id="ansText" placeholder="Say or type a name…" style="flex:1">
@@ -170,6 +170,16 @@
     <span class="spacer"></span>
     <button id="ansCancel">Keep investigating</button>
     <button class="primary" id="ansConfirm">Confirm &amp; reveal</button>
+  </div>
+</div></div>
+
+<!-- The ending: Nora has explained; believe her, or hand her to the police -->
+<div class="modal hidden" id="decisionModal"><div class="box">
+  <h2>Do you believe Nora?</h2>
+  <p class="small">Nora says she only wanted to repair the lantern so it wouldn't fall on anyone. Choose, or say it out loud.</p>
+  <div class="row decideRow">
+    <button class="primary" id="decBelieve">I believe her</button>
+    <button id="decPolice">Hand her to the police</button>
   </div>
 </div></div>
 

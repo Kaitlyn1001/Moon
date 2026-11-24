@@ -587,27 +587,84 @@ class RulesTest(unittest.TestCase):
                 e5 = next(e for e in self.st()["unlocked"] if e["id"] == "E5")
                 self.assertIn("next to Iris", e5["text"])
 
-    def test_no_confession_while_the_woman_is_unknown(self):
+    def test_early_accusation_of_nora_needs_evidence_that_holds(self):
         self._nora_home("theater", "bell_tower", identify=False)
-        tap(self.e, "esp32-2", "door_nora")
-        r = ask_npc(self.e, "The photo and the bell tower log show it was you, admit it!")
-        self.assertFalse(self.e.state["nora"]["confessed"])
-        ask_npc(self.e, "Where were you at half past eight?")
-        self.e.leave_visit()
-        identify_photo(self.e)
-        tap(self.e, "esp32-2", "door_nora")
-        ask_npc(self.e, "The photo and the bell tower log show it was you, admit it!")
-        self.assertTrue(self.e.state["nora"]["confessed"])
-
-    def test_nora_confesses_only_when_confronted_with_evidence(self):
+        self.e.leave_visit() if self.e.state.get("visit") else None
+        self.assertEqual(self.st()["accuse_mode"], "early")
+        self.assertTrue(self.e.open_answer()["ok"])
+        self.assertEqual(self.e.submit_answer({"who": "nora", "reason": ""}, True)["fields"], ["reason"])
+        # the photo's woman isn't known yet: the reason doesn't hold, Nora denies, the chance is used up
+        r = self.e.submit_answer({"who": "nora", "reason": "The photo and the bell tower log"}, True)
+        self.assertEqual(r["result"], "weak")
+        self.assertIn(C.NPC_LINES["en"]["nora_denial"], [i["text"] for i in r["script"]["items"]])
+        self.assertEqual(self.st()["phase"], "investigation")
+        self.assertEqual(self.st()["accuse_mode"], "none")
+        self.assertEqual(self.e.open_answer()["error"], "early_used")
+    def test_early_accusation_right_then_believe(self):
         self._nora_home("theater", "bell_tower")
-        tap(self.e, "esp32-2", "door_nora")
-        r = ask_npc(self.e, "Where were you last night?")           # a plain question: her story, no confession
-        self.assertFalse(self.e.state["nora"]["confessed"])
-        self.assertIn(C.NPC_LINES["en"]["press_hint_both"], [i.get("text") for i in r["script"]["items"]])
-        r = ask_npc(self.e, "The photo shows Ben and Iris at the theater at 20:20. Where were you then?")
-        self.assertTrue(self.e.state["nora"]["confessed"])
+        self.assertTrue(self.e.open_answer()["ok"])
+        r = self.e.submit_answer({"who": "nora", "reason": "The rehearsal photo puts Ben and Iris on stage while "
+                                  "the bell tower saw the cart cross the bridge at 20:30."}, True)
+        self.assertTrue(r["decision"])
+        self.assertEqual([i["speaker"] for i in r["script"]["items"]], ["narrator", "nora", "narrator"])
+        self.assertIn("only wanted to fix it", r["script"]["items"][1]["text"])
+        self.assertEqual(self.st()["phase"], "nora_decision")
+        r = self.e.decide(True)
+        self.assertEqual(r["result"]["level"], "solved")
+        self.assertEqual(r["script"]["items"][0]["text"], C.NARRATION["en"]["result_believe"])
+        self.assertEqual(self.st()["phase"], "reveal")
 
+    def test_police_loses_with_the_reasons_shown(self):
+        self._nora_home("theater", "warehouse")
+        self.e.open_answer()
+        r = self.e.submit_answer({"who": "nora", "reason": "Only Iris and Nora have keys, and the light was on at "
+                                  "20:40 while Iris was on stage."}, True)   # the second route: keys + light
+        self.assertTrue(r["decision"])
+        r = self.e.decide(False)
+        self.assertEqual(r["result"]["level"], "police")
+        self.assertIn("soft cloth", r["script"]["items"][0]["text"])
+        self.assertTrue(r["result"]["reasoning"])
+
+    def test_wrong_early_accusation_silences_that_resident(self):
+        tap(self.e, "esp32-1", "bakery")
+        self.e.open_answer()
+        r = self.e.submit_answer({"who": "ben", "reason": "his cart"}, True)
+        self.assertEqual(r["result"], "wrong")
+        self.assertIn("won't say a single word", r["script"]["items"][0]["text"])
+        self.assertEqual(self.st()["phase"], "investigation")              # the game goes on
+        self.assertEqual(self.st()["offended"], "ben")
+        r = tap(self.e, "esp32-1", "door_ben")
+        self.assertIn("without a word", r["script"]["items"][-1]["text"])
+        self.assertIsNone(self.st()["visit"])                              # no questions
+        # his account of the cart can't be had any more, so it isn't needed to finish
+        self.assertNotIn(("E1", 2), self.e.required_clues()[1])
+
+    def test_all_clues_then_final_accusation(self):
+        for loc in ("bakery", "theater", "bell_tower", "warehouse", "garden"):
+            trip(self.e, "esp32-1", loc)
+        self.assertFalse(self.e.all_clues_found())                          # Ben's account and the woman still open
+        self.e.state["unlocked"]["E1"]["stage"] = 2
+        tap(self.e, "esp32-1", "theater")
+        tap(self.e, "esp32-1", "door_iris")
+        r = ask_npc(self.e, "Who is the woman in the red scarf?")
+        self.assertTrue(self.e.all_clues_found())
+        self.assertIn(C.NARRATION["en"]["all_found"], [i.get("text") for i in r["script"]["items"]])
+        self.e.leave_visit()
+        r = tap(self.e, "esp32-1", "square")
+        texts = []
+        for _ in range(3):                                                  # the team talks it over
+            if not self.e.state.get("huddle_wait"):
+                break
+            h = self.e.continue_huddle(None)
+            texts += [i.get("text") for i in h["script"]["items"]]
+            self.e.report_done(h["script"]["move"])
+        self.assertIn(C.NARRATION["en"]["final_urge"], texts)
+        self.assertEqual(self.st()["accuse_mode"], "final")
+        self.e.open_answer()
+        r = self.e.submit_answer({"who": "iris"}, True)
+        self.assertEqual(r["result"]["level"], "wrong")
+        self.assertEqual((r["script"]["items"][0]["speaker"], r["script"]["items"][0]["text"]),
+                         ("iris", C.NPC_LINES["en"]["fool_iris"]))
     def test_tired_tip_when_the_other_partner_is_out(self):
         self.e.rng = FixedLegs(1)
         tap(self.e, "esp32-1", "bakery")                              # the Detective tires: first tip
@@ -892,79 +949,54 @@ class RulesTest(unittest.TestCase):
         ask_npc(self.e, "Do you have a repair shop key?")
         self.assertFalse(self.e.state["nora"]["confessed"])
 
-    def test_A07_confession_with_evidence_and_natural_challenge(self):
-        phrasings = ["Where were you really at twenty past eight last night?",
-                     "Your story doesn't add up, Nora.",
-                     "Be honest with us. Did you take the lantern to the repair shop?",
-                     "We think you're the one who wheeled it over the bridge. Admit it."]
-        for q in phrasings:
+    def test_A07_nora_never_confesses_at_her_door(self):
+        """Ending of 2026-11-24: only an accusation makes her explain; at the door she keeps her story."""
+        for q in ("Where were you really at twenty past eight last night?", "Your story doesn't add up, Nora.",
+                  "The photo and the bell tower log show it was you. Admit it!"):
             with self.subTest(q=q):
                 start(self.e)
                 self._nora_home("theater", "bell_tower")
                 tap(self.e, "esp32-2", "door_nora")
                 r = ask_npc(self.e, q)
-                self.assertTrue(self.e.state["nora"]["confessed"], q)
-                self.assertIn("it was me", said(r, "nora").lower())
-
-    def test_A08_correct_answer_without_ever_asking_nora(self):
+                self.assertFalse(self.e.state["nora"]["confessed"], q)
+                self.assertIn("home", said(r, "nora"))
+    def test_A08_final_accusation_of_nora_needs_no_reason(self):
         trip(self.e, "esp32-3", "theater")
-        trip(self.e, "esp32-3", "bell_tower")
+        self.e.accuse_state()["final_ready"] = True
         self.assertTrue(self.e.open_answer()["ok"])
-        r = self.e.submit_answer({"who": "nora", "reason": "photo plus log"}, confirmed=True)
+        r = self.e.submit_answer({"who": "nora", "reason": ""}, confirmed=True)
+        self.assertTrue(r["decision"])
+        r = self.e.decide(True)
         self.assertEqual(r["result"]["level"], "solved")
         self.assertFalse(r["result"]["nora_confessed"])
-        self.assertEqual(r["result"]["answer"]["reason"], "photo plus log")
-
     def test_A08b_ben_or_iris_lose_and_reveal_explains(self):
         for who in ("ben", "iris"):
             with self.subTest(who=who):
                 start(self.e)
                 tap(self.e, "esp32-1", "bakery")
+                self.e.accuse_state()["final_ready"] = True
                 self.e.open_answer()
                 r = self.e.submit_answer({"who": who}, confirmed=True)
                 self.assertEqual(r["result"]["level"], "wrong")
+                self.assertEqual(r["script"]["items"][0]["speaker"], who)   # "what a fool"
                 self.assertTrue(r["result"]["timeline"])
                 self.assertIn("Rehearsal photo", " ".join(r["result"]["reasoning"]))
                 self.assertEqual(r["result"]["missed_key"], ["E5", "E6"])
-
     def test_A08c_answer_must_be_confirmed_and_named(self):
         tap(self.e, "esp32-1", "bakery")
         self.e.open_answer()
-        r = self.e.submit_answer({"who": "nora"}, confirmed=False)
+        r = self.e.submit_answer({"who": "ben"}, confirmed=False)
         self.assertFalse(r["ok"])
-        self.assertIn("Nora", r["readback"])
+        self.assertIn("only get one accusation", r["readback"])             # the early one says so
         self.assertIsNone(self.st()["result"])
         self.assertEqual(self.e.submit_answer({"who": "unclear"}, confirmed=True)["fields"], ["who"])
-        self.assertEqual(self.e.submit_answer({"who": "nora"}, confirmed=True)["result"]["level"], "solved")
-        self.assertFalse(self.e.submit_answer({"who": "ben"}, confirmed=True)["ok"])    # only once
-
-    def test_A09_confession_is_permanent(self):
-        self._nora_home("theater", "bell_tower")
-        tap(self.e, "esp32-2", "door_nora")
-        ask_npc(self.e, "The photo and the bell tower log say it was you. Was it you?")
-        r = ask_npc(self.e, "So you moved it?")
-        self.assertNotIn(C.NPC_LINES["en"]["nora_denial"], said(r, "nora"))
-        self.assertIn("it was me", said(r, "nora").lower())
-        tap(self.e, "esp32-2", "door_nora")
-        r = ask_npc(self.e, "Where were you last night?")
-        self.assertNotIn(C.NPC_LINES["en"]["nora_lie"], said(r, "nora"))
-        self.assertEqual(self.e.npc_persona(), "nora_after")
-
-    def test_confession_is_remembered_after_long_talk(self):
-        self._nora_home("theater", "bell_tower")
-        tap(self.e, "esp32-2", "door_nora")
-        r = ask_npc(self.e, "The bell tower log and the photo show it was you, wasn't it?")
-        for it in r["script"]["items"]:                            # what the page plays gets recorded
-            if it["kind"] == "fixed":
-                self.e.add_line(it["speaker"], it["text"])
-        self.e.leave_visit()
-        for i in range(40):                                        # lots of talk pushes it out of recent_dialogue
-            self.e.add_line("bot_1", f"filler {i}")
-        ctx = D.build_context(self.e, "bot_2", "huddle_summary")      # the Reporter was at the door
-        self.assertIn("ADMITTED", ctx["nora_status"])
-        self.assertNotIn("ADMITTED", D.build_context(self.e, "bot_1", "answer")["nora_status"])   # not there, not told
-        self.assertIn("it was me", " ".join(x["said"] for x in ctx["resident_statements"]).lower())
-
+        self.e.cancel_answer()
+        self.e.accuse_state()["final_ready"] = True
+        self.e.open_answer()
+        self.assertIn("final answer", self.e.submit_answer({"who": "nora"}, confirmed=False)["readback"])
+        self.assertTrue(self.e.submit_answer({"who": "nora"}, confirmed=True)["decision"])
+        self.assertEqual(self.e.decide(True)["result"]["level"], "solved")
+        self.assertFalse(self.e.decide(False)["ok"])                         # only once
     def test_partners_remember_the_whole_game(self):
         self.e.add_line("bot_3", "Remember the frayed rope, Lin: it's my favourite clue.")
         for i in range(400):                                       # a very long game
@@ -981,20 +1013,19 @@ class RulesTest(unittest.TestCase):
             self.assertFalse(D.RECAP_RE.search(q), q)
         self.assertIn("recap", D.MAX_SENTENCES)
 
-    def test_A10_new_game_clears_evidence_and_confession(self):
-        self._nora_home("theater", "bell_tower")
-        tap(self.e, "esp32-2", "door_nora")
-        ask_npc(self.e, "The bell tower log and the photo show it was you, wasn't it?")
-        self.assertTrue(self.e.state["nora"]["confessed"])
+    def test_A10_new_game_clears_evidence_and_accusations(self):
+        tap(self.e, "esp32-1", "bakery")
+        self.e.open_answer()
+        self.e.submit_answer({"who": "ben", "reason": "cart"}, True)
+        self.assertEqual(self.st()["offended"], "ben")
         self.e.new_game()
         s = self.st()
         self.assertEqual([e["id"] for e in s["unlocked"]], ["E0"])
-        self.assertFalse(self.e.state["nora"]["confessed"])
+        self.assertIsNone(s["offended"])
         self.assertFalse(s["nora_home"])
         self.assertIsNone(s["visit"])
         self.assertEqual(s["transcript"], [])
         self.assertEqual(len(self.e.config["nfc_registry"]), len(C.CARD_IDS))
-
     def test_A11_partners_only_see_unlocked_facts(self):
         tap(self.e, "esp32-1", "bakery")
         system, messages, ctx = D.build_request(self.e, {}, None, "bot_2", "answer", "Who did it?")
@@ -1105,12 +1136,20 @@ class RulesTest(unittest.TestCase):
 
     def test_truth_only_in_reveal(self):
         tap(self.e, "esp32-1", "bakery")
+        self.e.accuse_state()["final_ready"] = True
         self.e.open_answer()
         self.e.submit_answer({"who": "nora"}, True)
+        self.assertNotIn("case_truth_revealed", D.build_context(self.e, "bot_1", "reveal_reaction"))   # deciding
+        self.e.decide(True)
         self.assertIn("case_truth_revealed", D.build_context(self.e, "bot_1", "reveal_reaction"))
         self.assertNotIn("case_truth_revealed", D.build_context(self.e, "bot_1", "answer"))
 
-
+    def test_belief_parsing(self):
+        for t in ("I believe her", "I trust her, she only wanted to fix it", "let her go"):
+            self.assertIs(D.parse_belief(t), True, t)
+        for t in ("Hand her to the police", "I don't believe her", "she's lying, call the police"):
+            self.assertIs(D.parse_belief(t), False, t)
+        self.assertIsNone(D.parse_belief("hmm"))
 class NoraFollowUpTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -1138,26 +1177,6 @@ class NoraFollowUpTest(unittest.TestCase):
         self.assertIn(C.NPC_LINES["en"]["press_hint_e5"], texts)
         self.assertFalse(self.e.state["nora"]["confessed"])
 
-    def test_confession_closes_the_case_back_at_the_square(self):
-        self._home("theater", "bell_tower")
-        tap(self.e, "esp32-2", "door_nora")
-        ask_npc(self.e, "The bell tower log and the photo show it was you, wasn't it?")
-        r = self.e.leave_visit()
-        self.assertIn("Bring the Reporter back to the Town Square", " ".join(i.get("text", "") for i in r["script"]["items"]))
-        r = self.e.scan("esp32-2", UIDS["square"])
-        self.e.tag_removed("esp32-2")
-        self.assertEqual(r["script"]["purpose"], "finale")
-        modes = [(i["speaker"], i["mode"]) for i in r["script"]["items"] if i["kind"] == "llm"]
-        self.assertEqual(modes[0], ("bot_2", "confession_recap"))
-        self.assertEqual(modes[-1], ("bot_1", "case_closed"))
-        self.assertEqual([m for _, m in modes].count("confession_reaction"), 1)   # the one other partner at the square
-        self.assertFalse(self.st()["huddle_wait"])                   # nobody asks "where next?"
-        done = self.e.report_done(r["seq"])
-        self.assertEqual(done["reveal"]["result"]["level"], "solved")
-        self.assertTrue(done["reveal"]["result"]["by_confession"])
-        self.assertEqual(self.st()["phase"], "reveal")
-        self.assertEqual(self.e.finish_reveal()["ok"], True)
-
     def test_nora_answers_the_question_but_keeps_her_story(self):
         self._home()                                               # no photo, no log
         tap(self.e, "esp32-2", "door_nora")
@@ -1177,17 +1196,6 @@ class NoraFollowUpTest(unittest.TestCase):
         self.assertEqual(items[1]["speaker"], "ben")
         self.assertEqual(self.e.state["visit"]["questions_left"], 1)  # it used one of the two questions
         self.assertNotIn("visit_aside", [i.get("mode") for i in items])
-
-    def test_after_confession_she_answers_the_actual_question(self):
-        self._home("theater", "bell_tower")
-        tap(self.e, "esp32-2", "door_nora")
-        ask_npc(self.e, "The photo puts Ben and Iris at the theater at 20:20. Was it you?")
-        r = self.e.npc_answer(["accusation"], "I panicked. I thought I'd be called a thief.")
-        self.assertIn("I panicked", said(r, "nora"))
-        tap(self.e, "esp32-2", "door_nora")
-        r = self.e.npc_answer(["did_you_move"], "It wasn't me, I was home.")   # a model slipping back
-        self.assertEqual(said(r, "nora"), C.NPC_LINES["en"]["nora_after_did"])
-
 
 class ParsingTest(unittest.TestCase):
     def test_talking_to_the_partner_at_the_door(self):
