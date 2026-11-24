@@ -681,6 +681,8 @@ class Handler(BaseHTTPRequestHandler):
             return r
         if path == "/api/game/start":
             return e.start_introduction()
+        if path == "/api/game/practice_skip":
+            return e.skip_practice()
         if path == "/api/game/intro_done":
             return e.finish_introduction()
         if path == "/api/game/restored_ok":

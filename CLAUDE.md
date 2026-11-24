@@ -217,6 +217,19 @@ Nov 9–15 2026) so work can continue on any machine.
   waking the square, the first partner reacts to what the player told them before the plans.
 - A playtest ran an old server (started before the fourth-round changes): restart `start_windows.bat` after updates.
 
+## Author's changes (2026-11-24, sixth round)
+- **Warehouse → Repair Shop** everywhere players see or hear it (names, clue E3 "The Lantern in the Repair Shop",
+  residents' "repair shop key", map note, reveal; Chinese 修理铺). The internal id stays `warehouse` (cards,
+  `web/img/warehouse.jpg`, map edges, saves); a player saying "warehouse" still counts as mentioning E3.
+- **Opening placement practice**: background → name question → the partners introduce themselves (after the name now)
+  → the Detective (fixed `practice_ask`): "OK, <name>. Before we start investigating, let's try it once: pick me up
+  and set me down at the Theater." → the Detective set down at the Theater (`content.PRACTICE_PLACE`; no clue, no walk
+  counted, `engine._practice_scan`) → `practice_done` "Yes, just like that! ... Now take me back to the Town Square."
+  → back on the square → `practice_back` + the rest of the opening (`engine._intro_rest_items`) → kickoff as before.
+  Wrong partner / wrong place → the Detective says what to do. `state.practice` = "to_place" / "back" / None; the
+  page shows a practice banner with "Skip practice" (`/api/game/practice_skip`) and the Theater picture while he
+  stands there. `finish_introduction` waits until the practice is done or skipped.
+
 ## Running
 - Mac (author's): a LaunchAgent keeps http://localhost:8020 running; restart with `moon_game/start.sh`.
 - Windows: double-click `moon_game/start_windows.bat` (needs Python 3; installs `anthropic` and `pyserial`).

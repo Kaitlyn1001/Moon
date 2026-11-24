@@ -104,6 +104,7 @@ SCENES.forEach((n) => { const i = new Image(); i.src = `/web/img/${n}.jpg`; });
 let sceneNow = null, sceneLayer = 0;
 function sceneFor() {
   if (!S) return "square_night";
+  if (S.phase === "introduction" && S.practice === "back") return "theater";   // the Detective stands there
   if (["setup", "introduction", "reveal", "ended"].includes(S.phase)) return "square_night";
   if (S.visit && S.visit.npc) return "house_" + S.visit.npc;
   const b = S.active;
@@ -178,6 +179,11 @@ function render() {
   $("#pausedBanner").classList.toggle("hidden", !S.paused);
   $("#setup").classList.toggle("hidden", S.phase !== "setup");
   // The name prompt shows once the narrator has asked (not while the intro is still playing)
+  const pr = S.phase === "introduction" && S.practice && !runningScript;
+  $("#practiceBanner").classList.toggle("hidden", !pr);
+  if (pr) $("#practiceText").innerHTML = S.practice === "back"
+    ? "<b>Practice:</b> now set the Detective back on the <b>Town Square</b>."
+    : `<b>Practice:</b> pick up the <b>Detective</b> and set him down at the <b>${esc(placeName("theater"))}</b>.`;
   $("#nameBanner").classList.toggle("hidden", !(S.awaiting_name && !(runningScript && runningScript.purpose === "intro")));
   // the how-to-move hint waits until the kickoff talk is over (it would push "Your turn" off a small screen)
   $("#firstMoveHint").classList.toggle("hidden", !(S.phase === "investigation" && S.move_seq === 0 && !S.huddle_wait && !runningScript));
@@ -329,7 +335,7 @@ function renderResult() {
     <div class="facts">
       <div class="fact"><div class="k">You chose</div><div class="v">${r.who_ok ? "✓" : "✗"} ${esc(r.who_name)}</div></div>
       <div class="fact"><div class="k">Who moved it</div><div class="v">Nora</div><div class="c">the gardener</div></div>
-      <div class="fact"><div class="k">Where it is</div><div class="v">Warehouse</div></div>
+      <div class="fact"><div class="k">Where it is</div><div class="v">Repair Shop</div></div>
       <div class="fact"><div class="k">Why</div><div class="v">Safety repair</div><div class="c">not a theft</div></div>
     </div>
     ${r.answer.reason ? `<p class="small"><b>Your reasoning:</b> ${esc(r.answer.reason)}</p>` : ""}
@@ -465,6 +471,9 @@ function onScanResult(ev) {
   if (ev.status === "moved" || ev.status === "returned") { refresh(); playMove(ev); return; }
   if (ev.status === "needs_confirm") { refresh(); return; }
   if (ev.status === "knock_open" || ev.status === "knock_no_answer") { refresh(); playScript(ev.script).then(refresh); return; }
+  // opening placement practice: the Detective's lines; once he is back, the rest of the opening
+  if (ev.status === "practice" || ev.status === "practice_hint") { refresh(); playScript(ev.script).then(refresh); return; }
+  if (ev.status === "practice_finished") { finishIntro(ev.script); return; }
   if (ev.status === "busy" || ev.status === "retry") { toast(ev.message); return; }
   if (ev.message) { toast(ev.message, 6000); narrate(ev.message); }
 }
@@ -710,6 +719,10 @@ function wire() {
   $("#nameOk").onclick = () => { const v = $("#nameInput").value.trim(); if (v) sendName(v); };
   $("#nameInput").onkeydown = (e) => { if (e.key === "Enter") $("#nameOk").click(); };
   $("#nameSkip").onclick = () => sendName("");
+  $("#practiceSkip").onclick = async () => {
+    const r = await api("/api/game/practice_skip", {});
+    if (r.script) finishIntro(r.script); else refresh();
+  };
   $("#btnNew").onclick = () => { if (confirm("Restart and start a new game? The current game will be cleared.")) newGame(); };
   $("#btnPause").onclick = async () => { await api("/api/game/pause", { paused: !S.paused }); refresh(); };
   $("#btnRec").onclick = () => toggleRec("ask");

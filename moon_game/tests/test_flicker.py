@@ -23,7 +23,7 @@ class FlickerTest(unittest.TestCase):
             eng = GameEngine(tmp)
             eng.register_uid("04AA0001", "bakery")
             eng.register_uid("04AA0002", "door_ben")
-            eng.new_game(); eng.start_introduction(); eng.set_player_name("T"); eng.finish_introduction(); eng.report_done(eng.continue_huddle(None)["script"]["move"])
+            eng.new_game(); eng.start_introduction(); eng.set_player_name("T"); eng.skip_practice(); eng.finish_introduction(); eng.report_done(eng.continue_huddle(None)["script"]["move"])
             br = HardwareBridge(eng, lambda e: None)
             fake = FakeBoard("esp32-1")
             b = Board(fake.path)

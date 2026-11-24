@@ -47,6 +47,7 @@ def start(eng):
     eng.new_game("en")
     eng.start_introduction()
     eng.set_player_name("Tester")
+    eng.skip_practice()                            # the placement practice has its own tests
     eng.finish_introduction()
     while eng.state.get("huddle_wait"):            # the kickoff huddle: the player skips both turns
         r = eng.continue_huddle(None)
@@ -322,7 +323,8 @@ class RulesTest(unittest.TestCase):
     def test_kickoff_summary_goes_under_the_first_clue(self):
         self.e.new_game()
         self.e.start_introduction()
-        r = self.e.set_player_name("Mia")
+        self.e.set_player_name("Mia")
+        r = self.e.skip_practice()
         self.assertEqual(r["script"]["items"][-1]["mode"], "kickoff_ask")         # the player is asked first
         self.assertEqual(r["script"]["items"][-2]["text"], C.NARRATION["en"]["anything_unclear"])
         self.e.finish_introduction()
@@ -339,6 +341,7 @@ class RulesTest(unittest.TestCase):
         self.e.new_game()
         self.e.start_introduction()
         self.e.set_player_name("Mia")
+        self.e.skip_practice()
         self.e.finish_introduction()
         r = self.e.continue_huddle("idk")
         self.assertEqual([(i["speaker"], i.get("mode")) for i in r["script"]["items"]],
@@ -590,7 +593,7 @@ class RulesTest(unittest.TestCase):
         self.e.report_done(r["seq"])
         self.assertEqual(self.e.scan("sim:bot_1", "SIM:BAKERY")["status"], "duplicate")
         self.e.tag_removed("sim:bot_1")
-        self.assertEqual(self.e.scan("sim:bot_1", "SIM:WAREHOUSE")["status"], "illegal")   # no Bakery-Warehouse road
+        self.assertEqual(self.e.scan("sim:bot_1", "SIM:WAREHOUSE")["status"], "illegal")   # no Bakery-Repair Shop road
 
     def test_restore_does_not_replay(self):
         r = self.e.scan("esp32-1", UIDS["bakery"])
@@ -633,6 +636,55 @@ class RulesTest(unittest.TestCase):
         self.assertEqual(r["script"]["items"][-1]["text"], C.NARRATION["en"]["ask_name"])
         self.assertFalse(self.e.finish_introduction()["ok"])
         self.assertIn("Mia", self.e.set_player_name("Mia")["script"]["items"][0]["text"])
+        self.assertFalse(self.e.finish_introduction()["ok"])          # the placement practice comes first
+        self.e.skip_practice()
+        self.assertTrue(self.e.finish_introduction()["ok"])
+
+    def test_placement_practice_in_the_opening(self):
+        self.e.new_game()
+        r = self.e.start_introduction()
+        # background, then the name question; nobody introduces themselves before the name
+        self.assertEqual([i["speaker"] for i in r["script"]["items"]], ["narrator", "narrator"])
+        r = self.e.set_player_name("Mia")
+        items = r["script"]["items"]
+        self.assertEqual([(i["speaker"], i.get("mode")) for i in items[1:4]],
+                         [("bot_1", "intro"), ("bot_2", "intro"), ("bot_3", "intro")])   # after the name
+        self.assertEqual(items[-1]["speaker"], "bot_1")
+        self.assertIn("OK, Mia.", items[-1]["text"])
+        self.assertIn("Theater", items[-1]["text"])
+        self.assertEqual(self.st()["practice"], "to_place")
+        # the wrong partner, then the wrong place: the Detective says what to do, nothing moves
+        r = tap(self.e, "esp32-2", "theater")
+        self.assertEqual(r["status"], "practice_hint")
+        self.assertIn("I'm the Detective", r["script"]["items"][0]["text"])
+        r = tap(self.e, "esp32-1", "bakery")
+        self.assertEqual(r["status"], "practice_hint")
+        self.assertEqual(self.st()["bots"]["bot_1"]["location"], "square")
+        # the Detective at the Theater: no clue found, no walk counted
+        r = tap(self.e, "esp32-1", "theater")
+        self.assertEqual(r["status"], "practice")
+        self.assertEqual(r["script"]["items"][0]["text"], C.NARRATION["en"]["practice_done"])
+        self.assertEqual(self.st()["bots"]["bot_1"]["location"], "theater")
+        self.assertEqual([e["id"] for e in self.st()["unlocked"]], ["E0"])
+        self.assertEqual(self.st()["move_seq"], 0)
+        self.assertFalse(self.e.finish_introduction()["ok"])
+        # back on the square: the rest of the opening, then the kickoff as before
+        r = tap(self.e, "esp32-1", "square")
+        self.assertEqual(r["status"], "practice_finished")
+        self.assertEqual(r["script"]["items"][0]["text"], C.NARRATION["en"]["practice_back"])
+        self.assertEqual(r["script"]["items"][-1]["mode"], "kickoff_ask")
+        self.assertEqual(self.st()["bots"]["bot_1"]["location"], "square")
+        self.assertIsNone(self.st()["practice"])
+        self.assertTrue(self.e.finish_introduction()["ok"])
+        self.assertTrue(self.st()["huddle_wait"])
+        self.assertEqual(self.st()["places_searched"], 0)
+
+    def test_practice_can_be_skipped(self):
+        self.e.new_game()
+        self.e.start_introduction()
+        self.e.set_player_name("")
+        r = self.e.skip_practice()
+        self.assertEqual(r["script"]["items"][-1]["mode"], "kickoff_ask")
         self.assertTrue(self.e.finish_introduction()["ok"])
 
     def test_no_card_talk_in_narration(self):
@@ -792,13 +844,13 @@ class RulesTest(unittest.TestCase):
     def test_A06b_evidence_but_unrelated_question_no_confession(self):
         self._nora_home("theater", "bell_tower")
         tap(self.e, "esp32-2", "door_nora")
-        ask_npc(self.e, "Do you have a warehouse key?")
+        ask_npc(self.e, "Do you have a repair shop key?")
         self.assertFalse(self.e.state["nora"]["confessed"])
 
     def test_A07_confession_with_evidence_and_natural_challenge(self):
         phrasings = ["Where were you really at twenty past eight last night?",
                      "Your story doesn't add up, Nora.",
-                     "Be honest with us. Did you take the lantern to the warehouse?",
+                     "Be honest with us. Did you take the lantern to the repair shop?",
                      "We think you're the one who wheeled it over the bridge. Admit it."]
         for q in phrasings:
             with self.subTest(q=q):
@@ -1065,7 +1117,7 @@ class NoraFollowUpTest(unittest.TestCase):
         r = self.e.npc_answer(["did_you_move"], "A note in my garden? Lots of people walk past my fence.")
         self.assertIn("Lots of people walk past", said(r, "nora"))
         self.assertIn("home", said(r, "nora"))                     # the fixed lie is always in it
-        r = self.e.npc_answer(["other"], "Fine, it was me, I took it to the warehouse.")   # a model slipping
+        r = self.e.npc_answer(["other"], "Fine, it was me, I took it to the repair shop.")   # a model slipping
         self.assertNotIn("it was me", said(r, "nora").lower())
         self.assertFalse(self.e.state["nora"]["confessed"])
 
@@ -1102,14 +1154,14 @@ class ParsingTest(unittest.TestCase):
         for q in ("do you have anything to ask Ben, reporter?", "You ask her.", "I don't know what to ask",
                   "Magician, can you ask him something?", "your turn", "what should I ask Nora?"):
             self.assertTrue(D.delegates_question(q), q)
-        for q in ("Do you have a warehouse key?", "Did you ask Ben for the cart?", "Where were you last night?",
+        for q in ("Do you have a repair shop key?", "Did you ask Ben for the cart?", "Where were you last night?",
                   "Can you tell me about the rope?"):
             self.assertFalse(D.delegates_question(q), q)
 
     def test_trimming_keeps_the_question_and_the_suggestion(self):
         line = D.clean_line("Leave it to me, KC. Hmph. Locks. Ben, who else knew where the key was?", "visit_partner_ask", "en")
         self.assertTrue(line.endswith("who else knew where the key was?"), line)
-        long = ("Two camps. " + "The Reporter wants Nora, and the Magician wants the cart at the Warehouse today. " * 4
+        long = ("Two camps. " + "The Reporter wants Nora, and the Magician wants the cart at the Repair Shop today. " * 4
                 + "Which plan do you want, Lin?")
         self.assertIn("Which plan", D.clean_line(long, "huddle_choose", "en"))
         self.assertEqual(D.clean_line("Hmph. I'm the Caretaker. I check hinges and wheels.", "intro", "en"),

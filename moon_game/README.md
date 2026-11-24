@@ -68,9 +68,9 @@ console under ⚙ API keys (written only to the local `.env`).
   (all searched) it says there's no time left — back to the square to decide. Once everyone is back at the square
   after that, the final discussion starts and nobody goes out again. The player can submit an answer at any time.
 - **Map (New map.pdf, 2026-11-18):** six places: Town Square in the middle, Bakery top left, Bell Tower top right,
-  Warehouse right, Garden bottom right, Theater bottom left. Two-way roads: Square-Bakery, Square-Bell Tower,
-  Square-Warehouse, Square-Garden, Square-Theater, Bakery-Bell Tower, Bell Tower-Warehouse, Warehouse-Garden,
-  Garden-Theater (nothing else; `content.MAP_EDGES`). The road Square-Warehouse crosses the bridge (story only).
+  Repair Shop right, Garden bottom right, Theater bottom left. Two-way roads: Square-Bakery, Square-Bell Tower,
+  Square-Repair Shop, Square-Garden, Square-Theater, Bakery-Bell Tower, Bell Tower-Repair Shop, Repair Shop-Garden,
+  Garden-Theater (nothing else; `content.MAP_EDGES`). The road Square-Repair Shop crosses the bridge (story only).
 - Ben's, Iris's and Nora's houses hang off the Bakery, Theater and Garden. They are not places to move to: the partner
   must already stand at that place, and knocking never uses a trip.
 - **The Bridge and the Small Dock are no longer places** (version 3.0). Their old cards (UIDs kept under
@@ -235,7 +235,7 @@ titles only, not IDs.
 |---|---|---|---|
 | E0 Frayed Rope | Town Square | the lantern was a safety risk | who moved it |
 | E1 Missing Blue Cart | Bakery | first only the empty cart spot; asking Ben about the cart adds his account: someone borrowed it ~8pm, he never saw them | who borrowed it |
-| E3 Lantern in the Warehouse | Warehouse | where it is; laid on cloth, repair tools, lock not forced | who brought it |
+| E3 Lantern in the Repair Shop | Repair Shop | where it is; laid on cloth, repair tools, lock not forced | who brought it |
 | E4 Unsigned Note | Garden | "...rope isn't safe... take it down first..." — a motive direction | name, destination |
 | E5 Theater Photo | Theater | time-stamped 20:20: Ben and Iris both at the theater, holding up its flat moon set | why 20:20 matters (needs E6) |
 | E6 Bell Tower Log | Bell Tower | 20:20: someone wheeled the lantern over the bridge (the crossing time, not when it was taken down); notes the bridge is not a search spot and is at least ten minutes' walk from the Theater | the pusher's face |
@@ -245,7 +245,7 @@ minutes' walk from the Theater to the Bridge" (said in the intro, shown above th
 public setting). No other clue has a clock time. Backstage timeline (reveal only, never given to partners):
 19:50 Nora sees the frayed rope · 20:00 borrows the cart · 20:10 Ben goes to the theater · 20:15 Nora takes the
 lantern down and leaves the square · 20:20 crosses the bridge while Ben and Iris are photographed at the theater ·
-20:30 the lantern reaches the warehouse. Partners may only state times found in unlocked clues, residents' words
+20:30 the lantern reaches the repair shop. Partners may only state times found in unlocked clues, residents' words
 or the public setting. Trips are not converted into minutes.
 
 **Key deduction:** E6 (lantern crossed the bridge at 20:20) + E5 (Ben and Iris at the theater at 20:20, at
@@ -256,7 +256,7 @@ visit; a reader resting on the door card doesn't knock again):
 - **Ben** (Bakery) — defensive. Knows he lent the cart to someone he never saw, then went to help Iris at the
   theater; the theater has a camera. Asking about the cart or last night unlocks E1's second stage.
 - **Iris** (Theater) — blunt. The theater moon is a flat board; Ben helped her last night; the backstage camera
-  may have photos; she and Nora both have warehouse keys (a key proves nothing by itself).
+  may have photos; she and Nora both have repair shop keys (a key proves nothing by itself).
 - **Nora** (Garden) — away (note on the door) until the team huddle after the 4th trip, where word comes that she is home.
   Her one fixed lie: "After eight last night I was at home the whole time." Pressed without the evidence, she answers
   in her own nervous words, and the program makes sure "home all evening" is in it and that she never admits anything.
@@ -311,7 +311,7 @@ python3 -m unittest discover -s tests -v
 | 1 | Town Square (start; the four bots park here) | 0463964CC42A81 |
 | 2 | Bakery | 04B91578CD2A81 |
 | 3 | (Bridge — removed in 3.0, card retired) | 047AD710CE2A81 |
-| 4 | Warehouse | 049C8914CE2A81 |
+| 4 | Repair Shop | 049C8914CE2A81 |
 | 5 | Garden | 04CA133AD22A81 |
 | 6 | Theater | 044E2959CE2A81 |
 | 7 | Bell Tower | 96D67E8E |

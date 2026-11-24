@@ -381,6 +381,7 @@ class GameEngine:
                 "awaiting_name": bool(st.get("awaiting_name")),
                 "huddles": st.get("huddles", []),
                 "huddle_wait": bool(st.get("huddle_wait")),
+                "practice": st.get("practice"),
                 "away_bot": self.away_bot(),
                 "visit": ({**st["visit"], "npc_name": C.NPCS[st["visit"]["npc"]]["en"]} if st.get("visit") else None),
                 "nora_home": self.nora_home(),
@@ -420,11 +421,9 @@ class GameEngine:
             self.state["phase"] = "introduction"
             self.state["awaiting_name"] = True
             sid = self._new_script_id()
-            # Part 1: the partners introduce themselves, then the player is asked for their name.
-            # The game waits for the answer (set_player_name) before part 2.
+            # Part 1: the background, then the player is asked for their name. The game waits for the
+            # answer (set_player_name); the partners introduce themselves after it (author, 2026-11-24).
             items = [{"speaker": "narrator", "kind": "fixed", "text": self.N("opening")}]
-            for b in C.BOT_IDS:
-                items.append({"speaker": b, "kind": "llm", "mode": "intro"})
             items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("ask_name")})
             self._log("phase", phase="introduction")
             self._save()
@@ -441,24 +440,97 @@ class GameEngine:
             st["player_name"] = name or None
             st["awaiting_name"] = False
             sid = self._new_script_id()
-            e0 = C.evidence_public("E0", self.lang)
             items = [{"speaker": "narrator", "kind": "fixed",
                       "text": self.N("welcome_named", name=name) if name else self.N("welcome_anon")}]
-            items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("e0_intro", title=e0["title"], text=e0["text"])})
-            items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("people")})
-            items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("map_note")})
-            items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("first_move_warning")})
-            # First huddle: the Detective asks the player first; the rest waits for their answer
-            items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("anything_unclear")})
-            items.append({"speaker": C.DISCUSSION_LEADER, "kind": "fixed", "mode": "kickoff_ask", "text": self.N("kickoff_ask")})
+            for b in C.BOT_IDS:
+                items.append({"speaker": b, "kind": "llm", "mode": "intro"})
+            # Placement practice: the Detective asks to be set down at the Theater (see _practice_scan).
+            # The rest of the opening plays once he is back on the square (or the player skips).
+            st["practice"] = "to_place"
+            items.append({"speaker": C.DISCUSSION_LEADER, "kind": "fixed",
+                          "text": self.N("practice_ask", name=name, place=C.loc_name(C.PRACTICE_PLACE, "en"))
+                          if name else self.N("practice_ask_anon", place=C.loc_name(C.PRACTICE_PLACE, "en"))})
             self._log("player_name", name=name)
             self._save()
             self._emit({"type": "state"})
             return {"ok": True, "name": name, "script": {"id": sid, "purpose": "intro2", "items": items}}
 
+    def _intro_rest_items(self):
+        """The opening after the placement practice: first clue, residents, map note, rules, kickoff."""
+        e0 = C.evidence_public("E0", self.lang)
+        items = [{"speaker": "narrator", "kind": "fixed", "text": self.N("e0_intro", title=e0["title"], text=e0["text"])}]
+        items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("people")})
+        items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("map_note")})
+        items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("first_move_warning")})
+        # First huddle: the Detective asks the player first; the rest waits for their answer
+        items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("anything_unclear")})
+        items.append({"speaker": C.DISCUSSION_LEADER, "kind": "fixed", "mode": "kickoff_ask", "text": self.N("kickoff_ask")})
+        return items
+
+    def _practice_scan(self, bot_id, loc, source):
+        """A card read during the placement practice. Only the Detective counts; nothing is searched,
+        no clue, no walk is counted. Wrong partner / wrong place: he says what to do (fixed lines)."""
+        st = self.state
+        leader = C.DISCUSSION_LEADER
+        place = C.PRACTICE_PLACE
+        stage = st["practice"]
+        items, status = [], "practice_hint"
+        if stage == "to_place":
+            if bot_id == leader and loc == place:
+                st["bots"][leader]["location"] = place
+                st["practice"] = "back"
+                items.append({"speaker": leader, "kind": "fixed", "text": self.N("practice_done")})
+                status = "practice"
+            elif bot_id != leader:
+                items.append({"speaker": leader, "kind": "fixed",
+                              "text": self.N("practice_wrong_bot", bot=C.bot_name(bot_id, "en"), place=C.loc_name(place, "en"))})
+            elif loc == C.HUB:
+                return {"ok": True, "status": "square_spot", "message": "", "bot_id": bot_id}
+            else:
+                items.append({"speaker": leader, "kind": "fixed",
+                              "text": self.N("practice_wrong_place", loc=C.loc_name(loc, "en"), place=C.loc_name(place, "en"))})
+        else:  # "back": set the Detective back on the square
+            if bot_id == leader and loc == C.HUB:
+                st["bots"][leader]["location"] = C.HUB
+                st["practice"] = None
+                items.append({"speaker": leader, "kind": "fixed", "text": self.N("practice_back")})
+                items.extend(self._intro_rest_items())
+                status = "practice_finished"
+            elif bot_id != leader:
+                if loc == C.HUB:
+                    return {"ok": True, "status": "square_spot", "message": "", "bot_id": bot_id}
+                items.append({"speaker": leader, "kind": "fixed", "text": self.N("practice_wrong_back")})
+            elif loc == place:
+                return {"ok": False, "status": "duplicate", "message": "", "bot_id": bot_id}
+            else:
+                items.append({"speaker": leader, "kind": "fixed", "text": self.N("practice_wrong_back")})
+        sid = self._new_script_id()
+        self._log("practice", bot=bot_id, location=loc, status=status, stage=st["practice"], source=source)
+        self._save()
+        res = {"ok": status != "practice_hint", "status": status, "bot_id": bot_id, "location": loc,
+               "message": items[0]["text"],
+               "script": {"id": sid, "purpose": "intro3" if status == "practice_finished" else "practice", "items": items}}
+        self._emit({"type": "scan_result", **res, "source": source})
+        self._emit({"type": "state"})
+        return res
+
+    def skip_practice(self):
+        """The player skipped the placement practice (e.g. a bot isn't connected): the opening goes on."""
+        with self.lock:
+            st = self.state
+            if st["phase"] != "introduction" or not st.get("practice"):
+                return {"ok": False, "error": "no_practice"}
+            st["practice"] = None
+            st["bots"][C.DISCUSSION_LEADER]["location"] = C.HUB
+            sid = self._new_script_id()
+            self._log("practice_skipped")
+            self._save()
+            self._emit({"type": "state"})
+            return {"ok": True, "script": {"id": sid, "purpose": "intro3", "items": self._intro_rest_items()}}
+
     def finish_introduction(self):
         with self.lock:
-            if self.state["phase"] != "introduction" or self.state.get("awaiting_name"):
+            if self.state["phase"] != "introduction" or self.state.get("awaiting_name") or self.state.get("practice"):
                 return {"ok": False, "error": "wrong_phase"}
             self.state["phase"] = "investigation"
             self.state["huddle_wait"] = {"move": 0, "returner": None, "kickoff": True}
@@ -567,6 +639,11 @@ class GameEngine:
         # 3. phase (knocking and walking back to the square also work in the final discussion)
         if st["paused"]:
             return self._reject("paused", device_id, uid, source, bot_id)
+        if st["phase"] == "introduction" and st.get("practice") and loc not in C.DOORS:
+            if st["device_tags"].get(device_id) == uid:
+                return {"ok": False, "status": "duplicate", "message": "", "bot_id": bot_id}
+            st["device_tags"][device_id] = uid
+            return self._practice_scan(bot_id, loc, source)
         is_door = loc in C.DOORS
         here0 = st["bots"][bot_id]["location"]
         is_return = loc == C.HUB and here0 != C.HUB

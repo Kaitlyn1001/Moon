@@ -46,6 +46,7 @@
     <div class="openingBanners">
       <div class="banner hidden" id="setup"><button class="primary" id="btnStart">Start</button></div>
       <div class="banner hidden" id="updatedBanner"><span><b>The case has been updated.</b> Your previous game was cleared so old and new clues don't mix. Your bots and map cards are still set up. Put the partners on the Town Square and press Start for a new game.</span></div>
+      <div class="banner hidden" id="practiceBanner"><span id="practiceText"></span><button id="practiceSkip">Skip practice</button></div>
       <div class="banner hidden" id="nameBanner"><span><b>Introduce yourself.</b> Say your name (hold Space) or type it.</span>
         <input type="text" id="nameInput" placeholder="Your name" size="16">
         <button class="primary" id="nameOk">OK</button><button id="nameSkip">Skip</button></div>
@@ -94,7 +95,7 @@
   <aside class="drawer" id="drawer">
     <div class="drawerHead"><h2>Case file <span class="sub" id="caseCount"></span></h2>
       <button class="closeX" id="drawerClose" aria-label="Close">×</button></div>
-    <div class="mapnote">The road from the Town Square to the Warehouse crosses a bridge; it takes at least ten minutes to walk from the Theater to the bridge.</div>
+    <div class="mapnote">The road from the Town Square to the Repair Shop crosses a bridge; it takes at least ten minutes to walk from the Theater to the bridge.</div>
     <div class="casefile" id="evidence"></div>
     <h3 class="partnersHead">Your partners</h3>
     <section class="partners" id="partners"></section>

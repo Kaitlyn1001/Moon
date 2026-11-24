@@ -61,7 +61,7 @@ class BridgeTest(unittest.TestCase):
         try:
             eng = GameEngine(tmp)
             eng.register_uid("04AABBCC", "bakery")
-            eng.new_game(); eng.start_introduction(); eng.set_player_name('T'); eng.finish_introduction(); eng.report_done(eng.continue_huddle(None)['script']['move'])
+            eng.new_game(); eng.start_introduction(); eng.set_player_name('T'); eng.skip_practice(); eng.finish_introduction(); eng.report_done(eng.continue_huddle(None)['script']['move'])
             events = []
             br = HardwareBridge(eng, events.append)
             fake = FakeBoard("esp32-1")

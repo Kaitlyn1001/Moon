@@ -204,7 +204,7 @@ def build_context(engine, bot_id, mode, player_question=None, evidence_id=None, 
                            "Never invent a fourth suspect, an accomplice or a record nobody has found."),
         "how_the_team_moves": ("All three partners start at the Town Square. Up to two partners can be out investigating at "
                                "once. A partner out walks on from place to place along the roads (Square to every place; "
-                               "Bakery-Bell Tower, Bell Tower-Warehouse, Warehouse-Garden, Garden-Theater) without coming "
+                               "Bakery-Bell Tower, Bell Tower-Repair Shop, Repair Shop-Garden, Garden-Theater) without coming "
                                "back first. The player is with one of them at a time and goes back to the other by shaking "
                                "it; there are no phones: the player passes news on in person. A partner gets tired after a few stops and rests where "
                                "it stands until the player comes back to it. Whoever comes back to the Town Square talks it "
@@ -748,7 +748,7 @@ TOPIC_HELP = {
     "did_you_move": "whether they themselves took, moved, carried or stole the lantern",
     "accusation": "accusing them, saying they lied or their story can't be true, pressing them to admit or tell the truth",
     "moon_set": "the theater's golden moon set or backdrop",
-    "keys": "warehouse keys or locks",
+    "keys": "repair shop keys or locks",
     "rope_or_repair": "the frayed rope, safety or repairs",
     "away_today": "where they went today / this morning",
     "other": "anything else",
