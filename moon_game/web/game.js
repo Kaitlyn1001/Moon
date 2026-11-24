@@ -41,14 +41,51 @@ function addLog(speaker, text, source) {
   $("#log").scrollTop = 1e9;
 }
 
+// Opening subtitles: a long line is shown one piece (a sentence or two) at a time, following the voice:
+// when the audio has played past a piece, it fades out and the next one fades in.
+function subtitlePieces(text, max = 110) {
+  const sentences = (text.match(/[^.!?…]+[.!?…]+["'”’)]*\s*|[^.!?…]+$/g) || [text]).map((x) => x.trim()).filter(Boolean);
+  const pieces = [];
+  for (const s of sentences) {
+    const last = pieces[pieces.length - 1];
+    if (last && (last + " " + s).length <= max) pieces[pieces.length - 1] = last + " " + s;
+    else pieces.push(s);
+  }
+  return pieces.length ? pieces : [text];
+}
+let subtitleTimer = null;
 function setStage(speaker, text) {
   const av = $("#stageAv");
   av.style.setProperty("--c", colorOf(speaker));
   $("#stageInit").textContent = initialOf(speaker);
   $("#stageWho").textContent = speakerName(speaker);
   const line = $("#stageLine");
-  line.textContent = text;
   line.classList.remove("empty");
+  clearInterval(subtitleTimer);
+  const pieces = subtitlePieces(text);
+  if (pieces.length === 1) { line.classList.remove("fading"); line.textContent = text; return; }
+  const total = pieces.reduce((n, p) => n + p.length, 0);
+  const ends = []; let acc = 0;
+  for (const p of pieces) { acc += p.length; ends.push(acc / total); }   // share of the voice each piece takes
+  const started = performance.now();
+  let shown = -1, audio = null;
+  const show = (i) => {
+    if (i === shown) return;
+    shown = i;
+    line.classList.add("fading");
+    setTimeout(() => { line.textContent = pieces[i]; line.classList.remove("fading"); }, shown === 0 ? 0 : 350);
+  };
+  line.textContent = pieces[0]; shown = 0; line.classList.remove("fading");
+  subtitleTimer = setInterval(() => {
+    // how far through the line the voice is: the real audio when it plays, else ~14 characters a second
+    if (!audio && Speech.audio && Speech.speaking === speaker) audio = Speech.audio;
+    let p;
+    if (audio && isFinite(audio.duration) && audio.duration > 0) p = audio.currentTime / audio.duration;
+    else p = (performance.now() - started) / 1000 / (text.length / 14);
+    const i = Math.min(pieces.length - 1, ends.findIndex((e) => p < e - 0.02) === -1 ? pieces.length - 1 : ends.findIndex((e) => p < e - 0.02));
+    show(i);
+    if (i === pieces.length - 1) clearInterval(subtitleTimer);
+  }, 150);
 }
 
 Speech.onLine = (speaker, text, source) => { addLog(speaker, text, source); setStage(speaker, text); };
@@ -76,6 +113,7 @@ function sceneFor() {
 function setScene() {
   const name = sceneFor();
   document.body.classList.toggle("cinema", !!S && ["setup", "introduction"].includes(S.phase));
+  document.body.classList.toggle("setupMode", !!S && S.phase === "setup");
   if (name === sceneNow) return;
   sceneNow = name;
   sceneLayer = 1 - sceneLayer;
@@ -141,7 +179,8 @@ function render() {
   $("#setup").classList.toggle("hidden", S.phase !== "setup");
   // The name prompt shows once the narrator has asked (not while the intro is still playing)
   $("#nameBanner").classList.toggle("hidden", !(S.awaiting_name && !(runningScript && runningScript.purpose === "intro")));
-  $("#firstMoveHint").classList.toggle("hidden", !(S.phase === "investigation" && S.move_seq === 0));
+  // the how-to-move hint waits until the kickoff talk is over (it would push "Your turn" off a small screen)
+  $("#firstMoveHint").classList.toggle("hidden", !(S.phase === "investigation" && S.move_seq === 0 && !S.huddle_wait && !runningScript));
   $("#updatedBanner").classList.toggle("hidden", !(S.content_updated && S.phase === "setup"));
   // An open door: questions go to the resident, two per visit
   const v = S.visit;
@@ -227,8 +266,7 @@ function renderTripBar() {
   const out = Object.keys(S.bots).filter((b) => S.bots[b].location !== "square");
   const where = (b) => `<b>${esc(speakerName(b))}</b> at the <b>${esc(placeName(S.bots[b].location))}</b>${S.bots[b].tired ? " (resting)" : ""}`;
   let now;
-  if (S.huddle_wait) now = "<b>Your turn:</b> tell the team what you think (or press Skip). Then they'll decide what's next.";
-  else if (S.active) {
+  if (S.active) {
     now = `You're with ${where(S.active)}.`;
     const other = out.find((b) => b !== S.active);
     if (other) now += ` Also out: ${where(other)} · shake them to go back to them.`;
