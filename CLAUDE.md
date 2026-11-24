@@ -181,6 +181,17 @@ Nov 9–15 2026) so work can continue on any machine.
 - Shorter door greeting; the partner's second question must differ from the first; "idk" at the door choice = the
   partner asks both; narrator no longer re-asks "who goes first" after the kickoff decision.
 
+## Game page look (author's design, 2026-11-23)
+- Mock-ups: `Moon界面设计/` (jpg); original pictures: `Moon背景图片/` (png, not in git). The page uses JPEG copies in
+  `moon_game/web/img/` (square_day, square_night, bakery, bell_tower, warehouse, garden, theater, house_ben/iris/nora).
+- `web/game.css` (game page only; the Bot console keeps `style.css`, with only the top bar recoloured). Full-screen
+  picture (`game.js` `sceneFor`): opening / reveal = night square with the lantern; a resident's house while their door
+  is open; otherwise the place of the partner the player is with; the square in daylight.
+- Opening (setup / introduction) = big subtitles over the night square (`body.cinema`). Then: taupe top bar with the
+  yellow moon, "Places searched" pips, gear menu (Pause, Restart, Stop talking, Replay clue, Developer & setup);
+  the conversation as chat bubbles on a light veil over the lower part with the banners above the cream input pill
+  and Send; the case file (and partners) in a drawer opened by the tab on the right edge.
+
 ## Running
 - Mac (author's): a LaunchAgent keeps http://localhost:8020 running; restart with `moon_game/start.sh`.
 - Windows: double-click `moon_game/start_windows.bat` (needs Python 3; installs `anthropic` and `pyserial`).

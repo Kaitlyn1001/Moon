@@ -538,7 +538,7 @@ def produce_line(script_id, item):
 # ---------------------------------------------------------------------------- HTTP
 STATIC_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
                 ".css": "text/css; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml", ".mp3": "audio/mpeg",
-                ".wav": "audio/wav"}
+                ".wav": "audio/wav", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
 
 
 class Handler(BaseHTTPRequestHandler):

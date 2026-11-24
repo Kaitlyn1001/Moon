@@ -33,7 +33,7 @@ const placeName = (id) => (K.locations[id] || {}).name || (K.doors || {})[id] ||
 
 function addLog(speaker, text, source) {
   const d = document.createElement("div");
-  d.className = "ln " + (speaker === "player" ? "player" : "");
+  d.className = "ln " + (speaker === "player" ? "player" : speaker === "narrator" ? "narrator" : "");
   d.style.setProperty("--c", colorOf(speaker));
   const src = source === "fallback" ? `<span class="src">template</span>` : "";
   d.innerHTML = `<div class="bar"></div><div><div class="who">${esc(speakerName(speaker))}</div><div class="txt">${esc(text)}${src}</div></div>`;
@@ -57,7 +57,32 @@ Speech.onTtsError = (speaker, msg) => {
   const now = Date.now();
   if (now - (Speech._lastTtsWarn || 0) > 8000) { Speech._lastTtsWarn = now; toast("⚠ Browser voice used instead of ElevenLabs — " + msg, 9000); }
 };
-Speech.onSpeaker = (s) => { $("#stageAv").classList.toggle("on", !!s); renderPartners(); updateAmbience(); };
+Speech.onSpeaker = (s) => { $("#stageAv").classList.toggle("on", !!s); $("#moonLogo").classList.toggle("talking", s === "narrator"); renderPartners(); updateAmbience(); };
+
+// ------------------------------------------------------------------ the picture behind the page
+// Opening and reveal: the square at night with the lantern. Otherwise the place the player is at:
+// a resident's house while their door is open, the place of the partner they're with, or the square.
+const SCENES = ["square_day", "square_night", "bakery", "bell_tower", "warehouse", "garden", "theater", "house_ben", "house_iris", "house_nora"];
+SCENES.forEach((n) => { const i = new Image(); i.src = `/web/img/${n}.jpg`; });
+let sceneNow = null, sceneLayer = 0;
+function sceneFor() {
+  if (!S) return "square_night";
+  if (["setup", "introduction", "reveal", "ended"].includes(S.phase)) return "square_night";
+  if (S.visit && S.visit.npc) return "house_" + S.visit.npc;
+  const b = S.active;
+  const loc = b && S.bots[b] ? S.bots[b].location : "square";
+  return SCENES.includes(loc) ? loc : "square_day";
+}
+function setScene() {
+  const name = sceneFor();
+  document.body.classList.toggle("cinema", !!S && ["setup", "introduction"].includes(S.phase));
+  if (name === sceneNow) return;
+  sceneNow = name;
+  sceneLayer = 1 - sceneLayer;
+  const on = sceneLayer ? $("#bgB") : $("#bgA"), off = sceneLayer ? $("#bgA") : $("#bgB");
+  on.style.backgroundImage = `url(/web/img/${name}.jpg)`;
+  on.classList.add("on"); off.classList.remove("on");
+}
 
 // ------------------------------------------------------------------ background sounds
 // While the partner is out with the player at one of these places, its sound loops; it fades out when
@@ -107,7 +132,8 @@ async function loadContent() { K = await api("/api/content"); Speech.genders = K
 function render() {
   if (!S || !K) return;
   $("#phase").textContent = PHASES[S.phase] || S.phase;
-  $("#moves").textContent = `${S.places_searched}/${S.places_total}`;
+  $("#moves").textContent = S.places_searched;
+  setScene();
   renderTripBar();
   $("#pips").innerHTML = Array.from({ length: S.places_total }, (_, i) => `<span class="pip ${i < S.places_searched ? "" : "used"}"></span>`).join("");
   $("#btnPause").textContent = S.paused ? "Resume" : "Pause";
@@ -230,14 +256,18 @@ function renderEvidence() {
     return `<div class="clue ${lastUnlocked.size && !lastUnlocked.has(id) ? "fresh" : ""}"><div class="top"><span class="title">${esc(e.title)}</span><span class="place">${esc(e.location_name)}</span></div>
       <div class="text">${esc(e.text)}</div><div class="by">${by}</div>${huddleNotes(id)}</div>`;
   }).join("");
+  if (lastUnlocked.size && [...got.keys()].some((id) => !lastUnlocked.has(id))) {
+    // a new clue: the drawer tab glows until the case file is opened
+    $("#drawerTab").classList.add("ping");
+  }
   lastUnlocked = new Set(got.keys());
 }
 
 function renderResult() {
   const card = $("#resultCard");
   const r = S.result;
-  if (!r) { card.classList.add("hidden"); return; }
-  card.classList.remove("hidden");
+  $("#resultWrap").classList.toggle("hidden", !r);
+  if (!r) return;
   const sub = r.by_confession ? "You confronted Nora with the photo and the bell tower log, and she confessed."
     : r.who_ok ? "You named Nora, and the evidence backs you up."
     : `You named ${esc(r.who_name)}. It's an easy mistake: ${esc(r.who_name)} had a reason to look suspicious. Here is how the clues point to Nora.`;
@@ -626,7 +656,7 @@ function wire() {
   $("#nameOk").onclick = () => { const v = $("#nameInput").value.trim(); if (v) sendName(v); };
   $("#nameInput").onkeydown = (e) => { if (e.key === "Enter") $("#nameOk").click(); };
   $("#nameSkip").onclick = () => sendName("");
-  $("#btnNew").onclick = newGame;
+  $("#btnNew").onclick = () => { if (confirm("Restart and start a new game? The current game will be cleared.")) newGame(); };
   $("#btnPause").onclick = async () => { await api("/api/game/pause", { paused: !S.paused }); refresh(); };
   $("#btnRec").onclick = () => toggleRec("ask");
   $("#btnSend").onclick = () => { ask($("#txt").value); $("#txt").value = ""; };
@@ -663,6 +693,18 @@ function wire() {
   };
   $("#bindBtn").onclick = async () => { await api("/api/settings/binding", { device_id: $("#bindDev").value.trim(), bot_id: $("#bindBot").value || null }); loadSettings(); };
   $("#dev").ontoggle = () => { if ($("#dev").open) pollLog(); };
+  // settings menu (gear): pause, restart, stop talking, replay, developer panel
+  const menu = (open) => { $("#gearMenu").classList.toggle("hidden", !open); $("#menuShade").classList.toggle("hidden", !open); };
+  $("#btnGear").onclick = () => menu($("#gearMenu").classList.contains("hidden"));
+  $("#menuShade").onclick = () => menu(false);
+  $$("#gearMenu button").forEach((b) => b.addEventListener("click", () => menu(false)));
+  $("#btnDev").onclick = () => { $("#dev").open = true; };
+  $("#dev summary .closeX").onclick = (e) => { e.preventDefault(); $("#dev").open = false; };
+  // case file drawer
+  const drawer = (open) => { $("#drawer").classList.toggle("open", open); if (open) $("#drawerTab").classList.remove("ping"); };
+  $("#drawerTab").onclick = () => drawer(!$("#drawer").classList.contains("open"));
+  $("#drawerClose").onclick = () => drawer(false);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { drawer(false); menu(false); } });
 }
 
 async function pollLog() {
