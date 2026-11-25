@@ -1,3 +1,4 @@
+import io
 """Rules tests for case version 4.0 (New map.pdf: 6 places + 3 doors; two partners out at once, walking on along
 the roads, tiredness, pats and phone calls; see game/content.py).
 
@@ -341,13 +342,51 @@ class RulesTest(unittest.TestCase):
         self.assertEqual(r["script"]["items"][-2]["text"], C.NARRATION["en"]["anything_unclear"])
         self.e.finish_introduction()
         self.assertTrue(self.st()["huddle_wait"])
-        r = self.e.continue_huddle("Let's start at the bakery.")
+        r = self.e.continue_huddle("I'm not sure, what do you think?")
         self.assertEqual(r["script"]["items"][-1]["mode"], "huddle_choose")
         r = self.e.continue_huddle("The first plan.")
         item = next(i for i in r["script"]["items"] if i.get("mode") == "huddle_summary")
         self.assertEqual(item["huddle"]["evidence"], "E0")
         self.assertTrue(item["huddle"]["kickoff"])
         self.assertEqual(r["script"]["items"][-1]["text"], C.NARRATION["en"]["next_step"])
+
+    def _fresh_kickoff(self):
+        self.e.new_game(); self.e.start_introduction(); self.e.set_player_name("Mia")
+        self.e.skip_practice(); self.e.finish_introduction()
+        return self.e
+
+    def test_the_player_names_a_place_and_that_is_the_plan(self):
+        """Author, 2026-11-25: when the player says where to go, go there; no debate, no second check."""
+        self._fresh_kickoff()
+        r = self.e.continue_huddle("Let's start at the bakery.")
+        self.assertEqual([i.get("mode") for i in r["script"]["items"]], ["huddle_go"])
+        self.assertTrue(r["script"]["items"][0]["huddle"]["kickoff"])
+        self.assertFalse(self.st()["huddle_wait"])
+        self.e.report_done(r["script"]["move"])
+        tap(self.e, "esp32-2", "theater")
+        r = self.e.scan("esp32-2", UIDS["square"]); self.e.tag_removed("esp32-2"); self.e.report_done(r["seq"])
+        r = self.e.continue_huddle("The Magician and I go to the bell tower")
+        self.assertEqual([i.get("mode") for i in r["script"]["items"]], ["huddle_go"])
+        self.assertEqual(r["script"]["items"][0]["huddle"]["evidence"], "E5")      # kept under the trip's clue
+        # a question about a place is not a decision
+        r = self._fresh_kickoff().continue_huddle("Should we go to the garden?")
+        self.assertNotIn("huddle_go", [i.get("mode") for i in r["script"]["items"]])
+        rules = D.MODE_INSTRUCTIONS["en"]["huddle_opinion"] + D.MODE_INSTRUCTIONS["en"]["huddle_challenge"]
+        self.assertIn("never argue against a place you proposed before", rules)
+
+    def test_the_name_is_used_rarely(self):
+        self.assertNotIn("by name if you know it", str(D.MODE_INSTRUCTIONS))
+        self.assertIn("Use the player's name rarely", io.open(D.__file__, encoding="utf-8").read())
+        D._recent_lines = []
+        self.assertEqual(D.limit_name("Right, Lyn. Which plan?", "Lyn"), "Right, Lyn. Which plan?")   # first time: kept
+        self.assertEqual(D.limit_name("Lyn, does a note sound odd?", "Lyn"), "Does a note sound odd?")
+        self.assertEqual(D.limit_name("What do you make of it, Lyn?", "Lyn"), "What do you make of it?")
+        self.assertEqual(D.limit_name("Right, Lyn. Which parts do we know?", "Lyn"), "Right. Which parts do we know?")
+        self.assertEqual(D.limit_name("I'm the Magician, and this is Lyn.", "Lyn"), "I'm the Magician, and this is Lyn.")
+        for _ in range(5):
+            D.limit_name("A line without it.", "Lyn")
+        self.assertEqual(D.limit_name("Lyn, look here.", "Lyn"), "Lyn, look here.")               # long enough ago
+        D._recent_lines = []
 
     def test_kickoff_with_no_idea_just_starts(self):
         self.e.new_game()
@@ -535,8 +574,12 @@ class RulesTest(unittest.TestCase):
         self.assertEqual(r["status"], "moved")
         self.assertTrue(r["repeat"])
         self.assertIsNone(r["new_evidence"])
-        self.assertIn("already searched", r["script"]["items"][0]["text"])
+        self.assertEqual(r["script"]["items"][0], {"speaker": "bot_2", "kind": "fixed", "text": C.PASSING_LINE["bot_2"]})
+        self.assertEqual(len(r["script"]["items"]), 1)
         self.assertEqual(self.st()["places_searched"], 1)
+        self.assertFalse(self.st()["reporting"])
+        # passing through the Garden on the way to Nora's door: the knock is not "busy"
+        self.assertNotEqual(self.e.scan("esp32-2", UIDS["door_nora"])["status"], "busy")
 
     def test_unknown_tag_and_device(self):
         self.assertEqual(self.e.scan("esp32-1", "DEADBEEF")["status"], "unknown_card")
@@ -578,10 +621,12 @@ class RulesTest(unittest.TestCase):
         self.assertEqual(tap(self.e, "esp32-2", "theater")["status"], "no_moves")
         r = self.e.scan("esp32-3", UIDS["square"])                   # coming back still works
         self.e.tag_removed("esp32-3")
+        modes = [i.get("mode") for i in r["script"]["items"] if i["kind"] != "sfx"]
+        self.assertEqual(modes, [None, "huddle_recap", "final_sum_up", None])  # no questions to the player
+        self.assertEqual(r["script"]["items"][-1]["text"], C.NARRATION["en"]["time_final"])
+        self.assertNotIn("?", C.NARRATION["en"]["time_final"] + C.NARRATION["en"]["final_urge"])
+        self.assertFalse(self.st()["huddle_wait"])
         self.e.report_done(r["seq"])
-        r2 = self.e.continue_huddle("It has to be Nora.")
-        self.assertEqual(r2["script"]["items"][-1]["text"], C.NARRATION["en"]["time_final"])
-        self.e.report_done(r2["script"]["move"])
         self.assertEqual(self.st()["phase"], "final_discussion")
 
     def test_partners_only_know_what_they_saw_heard_or_were_told(self):
@@ -631,10 +676,12 @@ class RulesTest(unittest.TestCase):
         self.assertEqual(self.st()["accuse_mode"], "early")
         self.assertTrue(self.e.open_answer()["ok"])
         self.assertEqual(self.e.submit_answer({"who": "nora", "reason": ""}, True)["fields"], ["reason"])
-        # the photo's woman isn't known yet: the reason doesn't hold, Nora denies, the chance is used up
-        r = self.e.submit_answer({"who": "nora", "reason": "The photo and the bell tower log"}, True)
+        # a hunch is not evidence: the reason doesn't hold, Nora denies, the chance is used up
+        self.assertTrue(self.e.reason_holds("ben and iris were at the rehearsal when the cart crossed the bridge"))
+        self.assertFalse(self.e.reason_holds("we found the rope and the lantern"))
+        r = self.e.submit_answer({"who": "nora", "reason": "She seems nervous and the rope was frayed"}, True)
         self.assertEqual(r["result"], "weak")
-        self.assertIn(C.NPC_LINES["en"]["nora_denial"], [i["text"] for i in r["script"]["items"]])
+        self.assertIn(C.NPC_LINES["en"]["nora_denial"], [i.get("text") for i in r["script"]["items"]])
         self.assertEqual(self.st()["phase"], "investigation")
         self.assertEqual(self.st()["accuse_mode"], "none")
         self.assertEqual(self.e.open_answer()["error"], "early_used")
@@ -644,8 +691,9 @@ class RulesTest(unittest.TestCase):
         r = self.e.submit_answer({"who": "nora", "reason": "The rehearsal photo puts Ben and Iris on stage while "
                                   "the bell tower saw the cart cross the bridge at 20:30."}, True)
         self.assertTrue(r["decision"])
-        self.assertEqual([i["speaker"] for i in r["script"]["items"]], ["narrator", "nora", "narrator"])
-        self.assertIn("only wanted to fix it", r["script"]["items"][1]["text"])
+        self.assertEqual([i["speaker"] for i in r["script"]["items"]][1:], ["narrator", "nora", "narrator"])
+        self.assertEqual(r["script"]["items"][0]["mode"], "accuse_support")
+        self.assertIn("only wanted to fix it", r["script"]["items"][2]["text"])
         self.assertEqual(self.st()["phase"], "nora_decision")
         r = self.e.decide(True)
         self.assertEqual(r["result"]["level"], "solved")
@@ -668,7 +716,8 @@ class RulesTest(unittest.TestCase):
         self.e.open_answer()
         r = self.e.submit_answer({"who": "ben", "reason": "his cart"}, True)
         self.assertEqual(r["result"], "wrong")
-        self.assertIn("won't say a single word", r["script"]["items"][0]["text"])
+        self.assertEqual(r["script"]["items"][0]["mode"], "accuse_support")
+        self.assertIn("won't say a single word", r["script"]["items"][1]["text"])
         self.assertEqual(self.st()["phase"], "investigation")              # the game goes on
         self.assertEqual(self.st()["offended"], "ben")
         r = tap(self.e, "esp32-1", "door_ben")
@@ -688,20 +737,15 @@ class RulesTest(unittest.TestCase):
         self.assertTrue(self.e.all_clues_found())
         self.assertIn(C.NARRATION["en"]["all_found"], [i.get("text") for i in r["script"]["items"]])
         self.e.leave_visit()
-        r = tap(self.e, "esp32-1", "square")
-        texts = []
-        for _ in range(3):                                                  # the team talks it over
-            if not self.e.state.get("huddle_wait"):
-                break
-            h = self.e.continue_huddle(None)
-            texts += [i.get("text") for i in h["script"]["items"]]
-            self.e.report_done(h["script"]["move"])
-        self.assertIn(C.NARRATION["en"]["final_urge"], texts)
+        r = tap(self.e, "esp32-1", "square")                                # straight to the sum-up, no questions
+        self.assertIn(C.NARRATION["en"]["final_urge"], [i.get("text") for i in r["script"]["items"]])
+        self.assertFalse(self.st()["huddle_wait"])
         self.assertEqual(self.st()["accuse_mode"], "final")
         self.e.open_answer()
         r = self.e.submit_answer({"who": "iris"}, True)
         self.assertEqual(r["result"]["level"], "wrong")
-        self.assertEqual((r["script"]["items"][0]["speaker"], r["script"]["items"][0]["text"]),
+        self.assertEqual(r["script"]["items"][0]["mode"], "accuse_support")    # a partner stands by the player
+        self.assertEqual((r["script"]["items"][1]["speaker"], r["script"]["items"][1]["text"]),
                          ("iris", C.NPC_LINES["en"]["fool_iris"]))
     def test_tired_tip_when_the_other_partner_is_out(self):
         self.e.rng = FixedLegs(1)
@@ -988,10 +1032,23 @@ class RulesTest(unittest.TestCase):
         ask_npc(self.e, "Do you have a repair shop key?")
         self.assertFalse(self.e.state["nora"]["confessed"])
 
+    def test_A07b_evidence_put_to_nora_at_her_door_makes_her_explain(self):
+        """Author, 2026-11-25: roughly the evidence is enough (the playtest's own words)."""
+        self._nora_home("theater", "bell_tower")
+        tap(self.e, "esp32-2", "door_nora")
+        r = ask_npc(self.e, "ok nora, the bell tower recorded someone pushing the cart and the latern through the "
+                            "bridge at 20:30 last night, and by that time ben and iris were at theater rehearsal")
+        self.assertTrue(r.get("decision"))
+        self.assertEqual(self.st()["phase"], "nora_decision")
+        modes = [i.get("mode") for i in r["script"]["items"]]
+        self.assertIn("accuse_support", modes)
+        self.assertIn(C.NPC_LINES["en"]["nora_explains"], [i.get("text") for i in r["script"]["items"]])
+        self.assertEqual(self.e.decide(True)["result"]["level"], "solved")
+
     def test_A07_nora_never_confesses_at_her_door(self):
-        """Ending of 2026-11-24: only an accusation makes her explain; at the door she keeps her story."""
+        """Ending of 2026-11-24: without enough evidence she keeps her story at the door."""
         for q in ("Where were you really at twenty past eight last night?", "Your story doesn't add up, Nora.",
-                  "The photo and the bell tower log show it was you. Admit it!"):
+                  "The rope was frayed and we found the lantern. Admit it!"):
             with self.subTest(q=q):
                 start(self.e)
                 self._nora_home("theater", "bell_tower")
@@ -1017,7 +1074,8 @@ class RulesTest(unittest.TestCase):
                 self.e.open_answer()
                 r = self.e.submit_answer({"who": who}, confirmed=True)
                 self.assertEqual(r["result"]["level"], "wrong")
-                self.assertEqual(r["script"]["items"][0]["speaker"], who)   # "what a fool"
+                self.assertEqual(r["script"]["items"][0]["mode"], "accuse_support")
+                self.assertEqual(r["script"]["items"][1]["speaker"], who)   # "what a fool"
                 self.assertTrue(r["result"]["timeline"])
                 self.assertIn("Rehearsal photo", " ".join(r["result"]["reasoning"]))
                 self.assertEqual(r["result"]["missed_key"], ["E5", "E6"])

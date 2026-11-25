@@ -33,7 +33,7 @@ MAX_SENTENCES = {"intro": 4, "discovery": 3, "response": 3, "answer": 3, "final_
                  "huddle_challenge": 3, "huddle_rebut": 3, "huddle_third": 4, "huddle_summary": 2,
                  "confession_recap": 4, "confession_reaction": 3, "case_closed": 5, "npc": 4,
                  "tired": 3, "resume": 3, "call_share": 3, "call_open": 3, "call_reply": 3, "time_warning": 3,
-                 "time_up": 3, "discovery_brief": 2, "huddle_choose": 2, "square_greet": 2, "kickoff_ask": 2, "kickoff_start": 3, "huddle_react": 2, "huddle_followup": 2, "ack": 1}
+                 "time_up": 3, "discovery_brief": 2, "huddle_choose": 2, "square_greet": 2, "kickoff_ask": 2, "kickoff_start": 3, "huddle_react": 2, "huddle_followup": 2, "ack": 1, "huddle_go": 1, "accuse_support": 2}
 # Spoken-length budget per line (English words; Chinese ≈ 2 characters per word). A 45-word line is ~17 s
 # of speech — playtests showed 70-word lines (~27 s) made every exchange drag. Huddles get more lines
 # (2026-11-16: "the huddle is too short"), each still short, so it sounds like a conversation.
@@ -44,7 +44,7 @@ MAX_WORDS = {"intro": 26, "discovery": 32, "response": 35, "answer": 35, "final_
              "huddle_challenge": 30, "huddle_rebut": 28, "huddle_third": 35, "huddle_summary": 32,
              "confession_recap": 40, "confession_reaction": 22, "case_closed": 55, "npc": 55,
              "tired": 38, "resume": 35, "call_share": 35, "call_open": 30, "call_reply": 35, "time_warning": 26,
-             "time_up": 30, "discovery_brief": 22, "huddle_choose": 22, "square_greet": 25, "kickoff_ask": 28, "kickoff_start": 32, "huddle_react": 30, "huddle_followup": 20, "ack": 10}
+             "time_up": 30, "discovery_brief": 22, "huddle_choose": 22, "square_greet": 25, "kickoff_ask": 28, "kickoff_start": 32, "huddle_react": 30, "huddle_followup": 20, "ack": 10, "huddle_go": 20, "accuse_support": 35}
 
 _client = None
 _client_error = None
@@ -174,7 +174,8 @@ def build_context(engine, bot_id, mode, player_question=None, evidence_id=None, 
         "player_question": player_question,
         "player_name": st.get("player_name"),
         "player_name_note": ("如果知道玩家的名字，偶尔自然地叫一下（不要每句都叫）。" if lang == "zh" else
-                             "If you know the player's name, use it naturally now and then, not in every line."),
+                             "Use the player's name rarely: at most once in every four or five of your lines, and never twice in a row. "
+                             "Most lines don't need it (playtest: the name was used far too often)."),
         "resident_doors": {"Ben": "Bakery", "Iris": "Theater", "Nora": "Garden"},
         # The whole game's spoken dialogue, oldest first: partners never forget a clue or what anyone said
         "whole_game_dialogue": [f"{_speaker_label(t['speaker'], lang)}: {t['text']}" for t in lines],
@@ -283,32 +284,34 @@ MODE_INSTRUCTIONS = {
     },
     "en": {
         "intro": "This is the opening: introduce yourself and how you investigate in one or two short sentences, so the player immediately hears your personality (how_you_sound). Don't guess or hint at what happened to the lantern (for example, don't suggest it was only moved).",
-        "discovery": "You just completed a legal investigation here and have already read the full clue aloud. Add one short careful sentence of interpretation (do not repeat the clue), then ask the player, by name if you know it, what they make of this clue. That question is your LAST sentence: then you stop and let the player talk. Suggest no next step: no door, no place, no plan.",
+        "discovery": "You just completed a legal investigation here and have already read the full clue aloud. Add one short careful sentence of interpretation (do not repeat the clue), then ask the player what they make of this clue. That question is your LAST sentence: then you stop and let the player talk. Suggest no next step: no door, no place, no plan.",
         "response": "Respond to the latest line or new clue in one or two sentences: a link, a difference, a grounded question or a next step.",
         "response_repeat": "A partner returned to an already investigated place; there is no new clue. In one or two sentences, say what this old clue means for the current judgement.",
         "answer": "Answer the player in one to three short sentences. If they are telling you what to do next (go somewhere, knock on a door), just agree in one short sentence with 'let's' and stop. If they asked where we can go, name the places in legal_destinations (say 'we can walk on to …').",
-        "final_discussion": "Investigation moves are over or the player is preparing a conclusion. Help them organise who, where and why, separating supported parts from unknowns. Do not push for more moves.",
+        "final_discussion": "Investigation moves are over or the player is preparing a conclusion. Help them organise who, where and why, separating supported parts from unknowns. Do not push for more moves, and don't ask the player questions: it's time for their final accusation.",
         "reveal_reaction": "The master has revealed the truth. React briefly in one sentence without adding new twists.",
         "visit_greet": "You came with the player to this resident's door. The resident has just opened it and greeted you (their words are the last line in recent_dialogue). Reply to their greeting in TWO short sentences at most: if open_visit shows no earlier visits, introduce yourself and the player by name and say the team is looking into the missing lantern; if there were earlier visits, apologise for coming back. Don't mention how many questions (you'll say that next). It is daytime. No accusations, and don't ask the questions yourself.",
         "visit_aside": "The resident just answered the player's question. You are standing beside the player: say one quiet line to the player (not to the resident) pointing out something worth noticing in that answer, or what might be worth asking next. Don't invent anything the resident didn't say.",
         "recap": "The player asked what the team knows so far. Give a clear, organised recap in at most seven short spoken sentences, one point each: first the solid facts from the clues found (say which place each came from), then what residents have said (testimony, not proof, and whether anyone admitted anything), then the biggest open question, and finally which places are still unsearched. Use unlocked_evidence, resident_statements, team_huddle_notes and whole_game_dialogue; include nothing that hasn't been found or said. Don't name the culprit unless a resident has admitted it.",
         "final_sum_up": "Every clue the team can find is in; there is nowhere left to search, so do NOT suggest a place or who goes where. In two or three short sentences, sum up for the player which clues fit together and what each one rules out or shows, keeping facts apart from guesses. Do not name who did it: the player makes the final accusation next.",
-        "huddle_ask": "The team is gathered at the Town Square. Turn to the player and ask them, by name if you know it, in ONE short sentence, what they make of it now. No view or suggestion of your own: this is the player's turn to talk. If time_is_up is true, ask who they think moved the lantern.",
+        "huddle_ask": "The team is gathered at the Town Square. Turn to the player and ask them in ONE short sentence, what they make of it now. No view or suggestion of your own: this is the player's turn to talk. If time_is_up is true, ask who they think moved the lantern.",
         "huddle_recap": "You just came back to the Town Square from your outing (last_trip: places, clues, doors), and the partners there gather round. In one or two short sentences, tell them the single most important thing you found or heard. Don't list everything, and don't suggest where to go next.",
         "huddle_probe": "Team huddle at the Town Square. respond_to.partner has just told the team about their trip (respond_to.their_last_line). Speak to them by name and ask them ONE pointed question about it, through your own method (for example: how exactly someone said something, what the place looked like, what didn't fit, what they forgot to ask). One or two short sentences. Don't summarise what they said, and don't propose a next trip yet.",
         "huddle_probe_reply": "Team huddle at the Town Square. respond_to.partner just asked you a question about your trip (respond_to.their_last_line). Answer them directly, by name, only from what you really found or heard (whole_game_dialogue); if you don't know, say so honestly, and say what that leaves open. Two short sentences at most.",
-        "huddle_opinion": "Team huddle at the Town Square. The player has just spoken (player_question) or stayed quiet. In at most two short sentences: react to what the player said, then propose ONE plan through your own method, in plain words a newcomer understands: 'Let's go to the <place> next, because <simple reason>'. No metaphors or riddles in the plan. Use 'we' and 'let's'. If time_is_up is true, say who you'd name and why instead.",
-        "huddle_challenge": "Team huddle at the Town Square. respond_to.partner just proposed a plan (respond_to.their_last_line). In at most two short sentences: push back on them by name, lightly and in character, and propose a DIFFERENT plan (another place, or a door to knock on) in plain words a newcomer understands: 'Let's go to the <place> instead, because <simple reason>'. No metaphors or riddles in the plan. Use 'we' and 'let's'. Don't repeat anything already said.",
+        "huddle_opinion": "Team huddle at the Town Square. The player has just spoken (player_question) or stayed quiet. In at most two short sentences: react to what the player said, then propose ONE plan through your own method, in plain words a newcomer understands: 'Let's go to the <place> next, because <simple reason>'. No metaphors or riddles in the plan. Use 'we' and 'let's'. If time_is_up is true, say who you'd name and why instead. Stay consistent with what YOU said earlier (whole_game_dialogue): never argue against a place you proposed before, never propose a place you argued against, and never reuse an argument already made in an earlier talk; if a new clue changed your mind, say so.",
+        "huddle_challenge": "Team huddle at the Town Square. respond_to.partner just proposed a plan (respond_to.their_last_line). In at most two short sentences: push back on them by name, lightly and in character, and propose a DIFFERENT plan (another place, or a door to knock on) in plain words a newcomer understands: 'Let's go to the <place> instead, because <simple reason>'. No metaphors or riddles in the plan. Use 'we' and 'let's'. Don't repeat anything already said. Stay consistent with what YOU said earlier (whole_game_dialogue): never argue against a place you proposed before, never propose a place you argued against, and never reuse an argument already made in an earlier talk; if a new clue changed your mind, say so.",
         "huddle_rebut": "Team huddle at the Town Square. respond_to.partner just pushed back on you (respond_to.their_last_line). Answer them by name in one or two short sentences: defend your point with a clue, or concede the part they got right. Keep it in character and a bit spirited. Don't repeat your earlier proposal word for word, and don't add a new plan.",
         "huddle_third": "Team huddle at the Town Square. Two partners have just argued (the last lines of recent_dialogue). Take a side, or offer a third angle neither of them mentioned, through your own method. Name who you agree with. Two short sentences; don't repeat their points.",
         "huddle_summary": "You lead the team huddle at the Town Square, and the player has just chosen between the two plans (player_question; if empty, they left it to you). In one or two short sentences: confirm the plan the player chose (if they left it to you, or their choice matches neither plan, pick the better of the two). Your last sentence is always '<partner> goes with you to <place>' (a partner at the square going out, or the player going back to a partner still out in partners_out). Use 'we'. If time_is_up is true, there's no time left to search: say it's time to decide who moved the lantern instead.",
         "chime": "Another partner has just answered the player (the last line in recent_dialogue). Add a quick aside of your own, in character: ONE short sentence (two at most), a reaction, a small extra angle, or a friendly jab. Never repeat or rephrase what they said; if you have nothing new, just react briefly. No proposal for the next trip.",
-        "kickoff_ask": "The game is about to start and the team is at the Town Square. In ONE or two short sentences, ask the player, by name if you know it, whether anything about how this works is unclear, or where they'd like to start, and tell them it's fine to say they've no idea yet: then we'll just get going. No view of your own.",
+        "kickoff_ask": "The game is about to start and the team is at the Town Square. In ONE or two short sentences, ask the player whether anything about how this works is unclear, or where they'd like to start, and tell them it's fine to say they've no idea yet: then we'll just get going. No view of your own.",
         "kickoff_start": "The player has no idea yet where to start (player_question), and that's fine. In ONE or two short sentences, kindly say we'll just get going, and suggest one simple first step in plain words: '<partner> goes with you to <place>, because <plain reason>'. Use 'we'.",
         "huddle_followup": "Team huddle at the Town Square. The player has just told the team some news (player_question) and a partner reacted. Ask the player ONE natural follow-up question about it, as yourself: where exactly, what did it look like, who was there, what did it say. Only ask about what is unclear from their words. One short sentence. No plans.",
         "ack": "The player has just decided what to do (player_question). Agree in ONE very short sentence, at most eight words, in your own voice, about the decision itself ('Okay, let's go!', 'Right, the Repair Shop it is.', 'Sure, I'll wait here.'). No comment on clues, no advice, no question.",
         "huddle_react": "Team huddle at the Town Square. News has just been shared: respond_to.partner's report (respond_to.their_last_line) or what the player just told you (player_question). React to it as yourself: what it means, what it changes or doesn't prove yet, in your own method (a feeling is fine too: surprise, doubt, excitement). One or two short sentences. Don't propose where to go next and don't repeat the news.",
-        "huddle_choose": "Team huddle at the Town Square. Two partners have just proposed two different plans (the last two lines of recent_dialogue). In one short sentence, ask the player by name which plan they want, naming both plans plainly by place (e.g. 'the Theater or the Bell Tower?'). Nothing else.",
+        "huddle_go": "The player has just said where they want to go (player_question). That's decided: no debate, no second check. In ONE short sentence, agree to the place ('Right, the Bell Tower it is.'). If the player named a partner, say that partner goes with them ('Right, the Magician goes with you to the Bell Tower.'); if not, don't pick one and don't say 'I'll walk with you': the player picks up whoever they like.",
+        "accuse_support": "The player is making an accusation (player_question: who and why). You stand by them: in one or two short sentences, say which clue you know of supports what they are saying, or, if you know little, that you trust their judgement and you're with them. Don't contradict them, don't ask anything.",
+        "huddle_choose": "Team huddle at the Town Square. Two partners have just proposed two different plans (the last two lines of recent_dialogue). In one short sentence, ask the player which plan they want, naming both plans plainly by place (e.g. 'the Theater or the Bell Tower?'). Nothing else.",
         "square_greet": "The player has just come back to the Town Square on their own and woken you and the other partners there. Greet them in your own way, then ask in ONE sentence: where is the partner who went out with them (partners_out, by name; resting?) and what did they find? If nobody is out, ask what the plan is. Two short sentences at most. Don't guess what they found.",
         "discovery_brief": "You have just read the clue aloud. Add ONE short sentence of your own careful interpretation (do not repeat the clue). Ask nothing and suggest no next step: something else is said right after you.",
         "tired": "You've walked to several places in a row with the player (your_outing) and you're worn out. Say so in your own way: you'll rest right here for a while. Then, in one sentence, tell the player what they could do meanwhile: if another partner is out (partners_out), go back to them; if nobody else is out, wake the partners at the Town Square and bring one out. Two partners can't be out with a third, so never suggest bringing someone out when another partner is already out. If festival_soon is in the task, also say time is short. Two or three short sentences. No question at the end.",
@@ -521,6 +524,8 @@ def fallback_line(engine, bot_id, mode, player_question=None, evidence_id=None):
         "huddle_react": "Now that is worth thinking about.",
         "huddle_followup": "Where exactly was that?",
         "ack": "Okay, let's go.",
+        "huddle_go": "Right, let's go.",
+        "accuse_support": "I'm with you on this.",
         "kickoff_ask": "Anything unclear? Or tell us where you'd like to start. No idea yet is fine too.",
         "kickoff_start": "No problem, let's just get going. The Reporter goes with you to the Bakery to start.",
         "discovery_brief": "That's on the board now.",
@@ -575,6 +580,28 @@ def usage_of(resp, started=None):
     return out
 
 
+_recent_lines = []          # the last partner lines made (in order, lines prepared ahead included)
+NAME_EVERY = 5              # the player's name at most once in this many partner lines
+
+
+def limit_name(text, name):
+    """Playtest (author, 2026-11-25): the player's name was used far too often. If one of the last few partner
+    lines already called them by name, the name is taken out of this one ("Right, Lyn. Which…" → "Right. Which…");
+    a name inside a sentence ("this is Lyn") stays."""
+    global _recent_lines
+    if text and name and name.strip():
+        n = re.escape(name.strip())
+        if re.search(rf"\b{n}\b", text, re.I) and any(re.search(rf"\b{n}\b", t, re.I) for t in _recent_lines[-(NAME_EVERY - 1):]):
+            t = re.sub(rf"(^|[.!?…]\s+){n}\s*,\s*(\w)", lambda m: m.group(1) + m.group(2).upper(), text, flags=re.I)
+            t = re.sub(rf",\s*{n}\b\s*(?=[.!?,…]|$)", "", t, flags=re.I)
+            t = re.sub(rf"^(Oh|Ah|Well|Right|Okay|Ok|Hmm|So|Look|Listen|Now),?\s+{n}\b\s*([.!?,])",
+                       lambda m: m.group(1) + m.group(2), t, flags=re.I)
+            text = t.strip()
+    if text:
+        _recent_lines = (_recent_lines + [text])[-10:]
+    return text
+
+
 def generate_line(engine, bot_cfgs, shared_rules, bot_id, mode, player_question=None, evidence_id=None,
                   repeat=False, length="short", history_lines=12, target=None):
     """Returns {"text", "source": "llm"|"fallback", "error"?}. Reads state under the engine lock."""
@@ -601,6 +628,7 @@ def generate_line(engine, bot_cfgs, shared_rules, bot_id, mode, player_question=
             return {"text": fb, "source": "fallback", "error": "refusal", "usage": usage_of(resp, started)}
         text = "".join(getattr(b, "text", "") for b in resp.content if getattr(b, "type", "") == "text")
         text = clean_line(text, mode, lang)
+        text = limit_name(text, engine.state.get("player_name"))
         if not text:
             return {"text": fb, "source": "fallback", "error": "empty", "usage": usage_of(resp, started)}
         return {"text": text, "source": "llm", "usage": usage_of(resp, started)}

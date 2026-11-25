@@ -36,6 +36,12 @@ NORA_RETURNS_AFTER_CLUES = 3       # new clues found at places (not counting the
 TIME_WARNING_MOVES = 6             # "the festival is about to start"
 TIME_UP_MOVES = 9                  # "no time left": one last thing where we are, then back to the square
 
+# A repeat visit is often just passing through on the way to a door (author, 2026-11-25): the partner says a
+# short line instead of the narrator's recap of the old clue
+PASSING_LINE = {"bot_1": "We've been here already. Let's keep going.",
+                "bot_2": "Ooh, we've done this one! Keep walking.",
+                "bot_3": "This act we've already seen. On we go."}
+
 # The player says what they're going to do ("let's go to the Garden", "ok", "I'll go find the Reporter"): the
 # partner just agrees in a few words (mode "ack")
 DECISION_RE = (r"^\s*(ok(ay)?|sure|yes|yep|alright|all right|fine|sounds good|good idea|let'?s\b|let me\b|i'?ll\b|i will\b|"
@@ -496,7 +502,7 @@ NARRATION = {
         "two_out": "{a} and {b} are already out investigating; that's as many as can go at once. Bring one of them back to the Town Square first. Nothing happened.",
         "resting": "{bot} is resting at the {loc} for now. Go and help the other partner, and come back to {bot} later. You can still bring {bot} back to the Town Square.",
         "pat_first": "You're with {active} right now. To go back to {bot}, give {bot} a shake first.",
-        "time_final": "The festival is about to begin. It's time to decide: who moved the moon lantern?",
+        "time_final": "The festival is about to begin. It's time to make your final accusation.",
         "case_closed": "Nora's confession matches the evidence. The case is closed.",
         "map_note": "One thing from the town map: the road from the Town Square to the Repair Shop crosses a bridge.",
         "kickoff": "Before you set off, the team talks it over.",
@@ -527,7 +533,7 @@ NARRATION = {
         "e5_unlocked": "New detail for the case file: The Rehearsal Photo (Ben and Iris).",
         # The ending (author, 2026-11-24)
         "all_found": "That's every clue we can find. Let's head back to the Town Square, talk it over, and then you decide.",
-        "final_urge": "That's everything we can find. We've been through it all together. Now it's your call: who moved the moon lantern? Make your final accusation.",
+        "final_urge": "That's everything we can find. We've been through it all together. Now it's your call: make your final accusation.",
         "early_wrong": "{who} is deeply hurt to be accused. From now on, {who} won't say a single word to you. That was your one accusation before all the clues are in. Keep investigating.",
         "early_weak": "You name Nora, but your reasons don't hold up yet.",
         "early_weak_after": "Without evidence behind it, Nora denies everything. That was your one accusation before all the clues are in. Keep investigating.",

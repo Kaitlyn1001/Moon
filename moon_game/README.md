@@ -244,6 +244,26 @@ console under ⚙ API keys (written only to the local `.env`).
   instead of listing the clues (it looked like ignoring the player).
 - Ben's "on stage from twenty past eight to twenty to nine" matches the 4.2 timeline (rehearsal 20:20-20:40).
 
+## Author's playtest points (2026-11-25, eighth round)
+- **The player says where to go → that's the plan** (`engine.continue_huddle` `goes`, mode `huddle_go`): a place named
+  with a go-word ("let's go to the bakery", "the Magician and I go to the Bell Tower"; not a question ending in "?")
+  ends the talk with one short agreeing line; no debate, no "which plan?", no second check. Plans in `huddle_opinion` /
+  `huddle_challenge` must stay consistent with what that partner said in earlier talks.
+- **The player's name is used rarely**: instructions say at most once in four or five lines, and `dialogue.limit_name`
+  takes the name out of a line ("Right, Lyn. Which…" → "Right. Which…") if one of the last four partner lines used it.
+- **At every accusation a partner stands by the player** (`engine._support_item`, mode `accuse_support`: the partner
+  with the player, else the leader) before the result (early wrong / weak / right, final wrong, Nora).
+- **At the deadline nobody asks questions**: back at the square once time is up or every clue is found, the returner
+  recaps, the leader sums up, then `time_final` / `final_urge` (both statements now); no waiting for the player.
+- **Passing through a searched place** (e.g. the Garden on the way to Nora's door): the partner says one short line
+  (`content.PASSING_LINE`, "Let's keep going") instead of the narrator's "already searched" recap, and the next card
+  (the door) is not blocked as busy.
+- **Evidence ~70–80 % is enough** (`engine.reason_holds`): the reason names, in any words, at least two of the three
+  deciding clues the team has found — the rehearsal photo (Ben and Iris on stage), the bell tower log (20:30 crossing),
+  the light in the repair shop (keys, 20:40). Used for the early accusation and **at Nora's door**: putting that
+  evidence to her (a challenge or accusation) makes her explain → the believe / police decision (it uses the one
+  early accusation).
+
 ## The case (content version 3.0 — New map.pdf, 2026-11-18; the case itself dates from 2026-11-10)
 
 The case was reworked so no single clue or ordinary question gives the answer. Saves from older case

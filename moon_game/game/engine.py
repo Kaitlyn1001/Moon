@@ -248,17 +248,22 @@ class GameEngine:
             return "final"
         return "none" if a.get("early_used") else "early"
 
+    REASON_GROUPS = {
+        "E5": r"photo|picture|camera|rehears|on stage|theat(er|re)|scarf|ben and iris|iris and ben|alibi",
+        "E6": r"bell ?tower|\blog\b|watchman|bridge|20[:.]?30|8[:.]?30|half past|crossed",
+        "E3": r"\bkeys?\b|light|lamp|20[:.]?40|8[:.]?40|twenty to nine|repair (shop|house)|workshop|warehouse",
+        "E4": r"\bnote\b|paper|rope isn'?t safe|take it down",
+        "E0": r"\brope\b|frayed|worn",
+    }
+
     def reason_holds(self, reason):
-        """An early accusation of Nora must be backed by evidence the team has actually found: the rehearsal
-        photo (with the woman known to be Iris) + the bell tower log, or the keys + the light in the repair shop."""
+        """Naming Nora holds when the reason points at roughly enough of what the team has found (author,
+        2026-11-25: "70-80 % is enough", the exact words don't matter): it names, in any words, at least two of the
+        three clues that decide it, all found: the rehearsal photo (Ben and Iris on stage), the bell tower log (the
+        crossing at 20:30), the light in the repair shop (keys, 20:40)."""
         st, t = self.state, (reason or "").lower()
-        photo = re.search(r"photo|picture|rehears|on stage|scarf|ben and iris|iris and ben", t)
-        log = re.search(r"bell ?tower|\blog\b|watchman|bridge|20[:.]?30|8[:.]?30|half past|crossed", t)
-        keys = re.search(r"\bkeys?\b", t)
-        light = re.search(r"light|lamp|20[:.]?40|8[:.]?40|twenty to nine|repair shop", t)
-        route_a = photo and log and self.e5_identified() and "E6" in st["unlocked"]
-        route_b = keys and light and self.e5_identified() and "E3" in st["unlocked"]
-        return bool(route_a or route_b)
+        named = {e for e, rx in self.REASON_GROUPS.items() if e in st["unlocked"] and re.search(rx, t)}
+        return len(named & {"E5", "E6", "E3"}) >= 2
 
     def e5_identified(self):
         """The woman in the rehearsal photo is known to be Iris (asked Ben or Iris)."""
@@ -833,8 +838,10 @@ class GameEngine:
             items.append({"speaker": bot_id, "kind": "fixed", "text": ev["text"], "evidence_id": eid})
             items.append({"speaker": bot_id, "kind": "llm", "mode": "discovery", "evidence_id": eid})
         else:
-            items.append({"speaker": "narrator", "kind": "fixed",
-                          "text": self.N("arrive_repeat", bot=bname, loc=C.loc_name(loc, lang), title=ev["title"])})
+            # Passing through a searched place (e.g. the Garden on the way to Nora's door): one short line, and the
+            # next card (the door) is not blocked by "still reporting"
+            items.append({"speaker": bot_id, "kind": "fixed", "text": C.PASSING_LINE.get(bot_id, "Let's keep going.")})
+            st["reporting"] = None
         n = self.places_searched()
         if n >= C.NORA_RETURNS_AFTER_CLUES and not st["nora"]["home_announced"]:
             # She is home from now on; nobody announces it (author, 2026-11-24): the team finds out at her door
@@ -966,6 +973,23 @@ class GameEngine:
             self._emit({"type": "state"})
             return res
         self.pool_knowledge(self.at_square())   # the returner tells the others what it found, and hears theirs
+        if st["notices"].get("time_up") or self.all_clues_found():
+            items.append({"speaker": bot_id, "kind": "llm", "mode": "huddle_recap"})
+            leader = self._leader(bot_id)
+            items.append({"speaker": leader, "kind": "llm", "mode": "final_sum_up"})
+            if self.all_clues_found():
+                self.accuse_state()["final_ready"] = True
+                items.append({"speaker": leader, "kind": "fixed", "text": self.N("final_urge")})
+            else:
+                items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("time_final")})
+            self._log("returned_to_square", bot=bot_id, seq=seq, source=source, final=True)
+            self._save()
+            res = {"ok": True, "status": "returned", "bot_id": bot_id, "location": C.HUB, "seq": seq,
+                   "message": items[0]["text"],
+                   "script": {"id": sid, "purpose": "huddle", "move": seq, "items": items}}
+            self._emit({"type": "scan_result", **res, "source": source})
+            self._emit({"type": "state"})
+            return res
         items.append({"speaker": bot_id, "kind": "llm", "mode": "huddle_recap"})
         # The others react to the news first (playtest: they went straight to "let's go to X next")
         leader = self._leader(bot_id)
@@ -1023,6 +1047,15 @@ class GameEngine:
             cands.append(leader)
         return cands
 
+    def _huddle_info(self, w, returner, seq, leader):
+        """Where the talk's decision is kept in the case file: under the returning partner's last clue."""
+        if w.get("kickoff"):
+            return {"evidence": "E0", "move": 0, "kickoff": True, "speaker": leader}
+        trip = (self.state["trips"].get(returner) or {}) if returner else {}
+        clues, places = trip.get("clues") or [], trip.get("places") or []
+        return {"evidence": clues[-1] if clues else (C.LOCATIONS[places[-1]]["evidence"] if places else "E0"),
+                "move": seq, "place": places[-1] if places else None, "partner": returner, "speaker": leader}
+
     def continue_huddle(self, player_view=None):
         """The player spoke (or skipped).
         Stage 1 → 2: two partners each propose a different plan (the second pushes back on the first), then the
@@ -1040,7 +1073,17 @@ class GameEngine:
             items = []
             names = "|".join(re.escape(C.LOCATIONS[l]["en"]) for l in C.LOCATION_IDS)
             no_idea = not view or (bool(re.search(C.NO_IDEA_RE, view, re.I)) and not re.search(names, view, re.I))
-            if w.get("kickoff") and w.get("stage", 1) == 1 and no_idea:
+            # "Let's go to the Bell Tower" / "the Magician and I go to the Garden": decided, no debate (author 2026-11-25)
+            goes = bool(view) and bool(re.search(names + r"|repair (house|shop)|warehouse", view, re.I)) and bool(
+                re.search(r"\b(go|goes|going|head|visit|check|search|look|walk|let'?s|want|take)\b", view, re.I)) \
+                and not view.rstrip().endswith("?") \
+                and w.get("stage", 1) in (1, 2) and not st["notices"].get("time_up") and not self.all_clues_found()
+            if goes:
+                st["huddle_wait"] = None
+                huddle = self._huddle_info(w, returner, seq, leader)
+                items.append({"speaker": leader, "kind": "llm", "mode": "huddle_go", "player_question": view, "huddle": huddle})
+                purpose = "huddle3"
+            elif w.get("kickoff") and w.get("stage", 1) == 1 and no_idea:
                 # The player has no idea yet (playtest): skip the debate and simply start
                 st["huddle_wait"] = None
                 items.append({"speaker": leader, "kind": "llm", "mode": "kickoff_start", "player_question": view,
@@ -1076,15 +1119,7 @@ class GameEngine:
                 purpose = "huddle2"
             else:
                 st["huddle_wait"] = None
-                if w.get("kickoff"):
-                    huddle = {"evidence": "E0", "move": 0, "kickoff": True}
-                else:
-                    trip = st["trips"].get(returner) or {} if returner else {}
-                    clues = trip.get("clues") or []
-                    places = trip.get("places") or []
-                    huddle = {"evidence": clues[-1] if clues else (C.LOCATIONS[places[-1]]["evidence"] if places else "E0"),
-                              "move": seq, "place": places[-1] if places else None, "partner": returner}
-                huddle["speaker"] = leader
+                huddle = self._huddle_info(w, returner, seq, leader)
                 # Nothing left to search: no "where next" plans; the leader sums up what fits, then asks for the call
                 final_talk = self.all_clues_found() and not st["notices"].get("time_up") and not w.get("kickoff")
                 items.append({"speaker": leader, "kind": "llm", "mode": "final_sum_up" if final_talk else "huddle_summary",
@@ -1319,6 +1354,17 @@ class GameEngine:
                     # She answers normally now; the fixed line is only a guard against taking it back
                     if not reply or DENY_RE.search(reply):
                         reply = self.L("nora_after_did")
+                elif confronted and self.accuse_mode() != "none" and self.reason_holds(asked):
+                    # The evidence put to her at her door holds (author, 2026-11-25: "70-80 % is enough"): she gives
+                    # in and explains; the player then decides whether to believe her (same ending as an accusation)
+                    a = self.accuse_state()
+                    a["early_used"] = True
+                    a["early"] = {"who": C.CORRECT_WHO, "reason": asked, "result": "right", "at_door": True}
+                    self._log("nora_confronted", reason=asked)
+                    res = self._nora_explains({"who": C.CORRECT_WHO, "reason": asked},
+                                              support_by=bot_id, support_text=asked)
+                    res["script"]["items"] = items + res["script"]["items"]
+                    return res
                 elif challenge:
                     # She never admits it at her door (author, 2026-11-24): only a proper accusation makes her
                     # explain (see accuse / _nora_explains)
@@ -1526,7 +1572,8 @@ class GameEngine:
             if clean["who"] != C.CORRECT_WHO:
                 # The final accusation is wrong: the accused calls the player a fool; the case is lost
                 return self._grade_and_reveal(clean, level="wrong",
-                                              lead=[{"speaker": clean["who"], "kind": "fixed",
+                                              lead=[self._support_item(clean),
+                                                    {"speaker": clean["who"], "kind": "fixed",
                                                      "text": self.L(f"fool_{clean['who']}")}])
             return self._nora_explains(clean)
 
@@ -1556,7 +1603,7 @@ class GameEngine:
             a["early"] = {**clean, "result": "wrong"}
             self._back_to_play()
             name = C.WHO_OPTIONS[who][1]
-            items = [{"speaker": "narrator", "kind": "fixed", "text": self.N("early_wrong", who=name)}]
+            items = [self._support_item(clean), {"speaker": "narrator", "kind": "fixed", "text": self.N("early_wrong", who=name)}]
             self._log("early_accusation", who=who, result="wrong")
             self._save()
             self._emit({"type": "state"})
@@ -1564,7 +1611,7 @@ class GameEngine:
         if not self.reason_holds(clean["reason"]):
             a["early"] = {**clean, "result": "weak"}
             self._back_to_play()
-            items = [{"speaker": "narrator", "kind": "fixed", "text": self.N("early_weak")},
+            items = [self._support_item(clean), {"speaker": "narrator", "kind": "fixed", "text": self.N("early_weak")},
                      {"speaker": "nora", "kind": "fixed", "text": self.L("nora_denial")},
                      {"speaker": "narrator", "kind": "fixed", "text": self.N("early_weak_after")}]
             self._log("early_accusation", who=who, result="weak", reason=clean["reason"])
@@ -1575,7 +1622,15 @@ class GameEngine:
         self._log("early_accusation", who=who, result="right", reason=clean["reason"])
         return self._nora_explains(clean)
 
-    def _nora_explains(self, clean):
+    def _support_item(self, clean, bot_id=None, text=None):
+        """At an accusation at least one partner stands by the player (author, 2026-11-25): the partner with the
+        player, or else the leader at the square."""
+        b = bot_id or self.away_bot() or self._leader()
+        name = C.WHO_OPTIONS.get(clean.get("who"), ("", ""))[1]
+        return {"speaker": b, "kind": "llm", "mode": "accuse_support",
+                "player_question": text or f"I accuse {name}. {clean.get('reason') or ''}".strip()}
+
+    def _nora_explains(self, clean, support_by=None, support_text=None):
         """Nora was named and the case holds: she explains she only wanted to repair the lantern. The player then
         decides whether to believe her (decide)."""
         st = self.state
@@ -1585,7 +1640,8 @@ class GameEngine:
         st["phase"] = "nora_decision"
         self._log("phase", phase="nora_decision")
         sid = self._new_script_id()
-        items = [{"speaker": "narrator", "kind": "fixed", "text": self.N("nora_named")},
+        items = [self._support_item(clean, support_by, support_text),
+                 {"speaker": "narrator", "kind": "fixed", "text": self.N("nora_named")},
                  {"speaker": "nora", "kind": "fixed", "text": self.L("nora_explains")},
                  {"speaker": "narrator", "kind": "fixed", "text": self.N("decide_prompt")}]
         self._save()

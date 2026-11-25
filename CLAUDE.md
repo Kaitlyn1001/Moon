@@ -276,6 +276,26 @@ Nov 9–15 2026) so work can continue on any machine.
   instead of listing the clues (it looked like ignoring the player).
 - Ben's "on stage from twenty past eight to twenty to nine" matches the 4.2 timeline (rehearsal 20:20-20:40).
 
+## Author's playtest points (2026-11-25, eighth round)
+- **The player says where to go → that's the plan** (`engine.continue_huddle` `goes`, mode `huddle_go`): a place named
+  with a go-word ("let's go to the bakery", "the Magician and I go to the Bell Tower"; not a question ending in "?")
+  ends the talk with one short agreeing line; no debate, no "which plan?", no second check. Plans in `huddle_opinion` /
+  `huddle_challenge` must stay consistent with what that partner said in earlier talks.
+- **The player's name is used rarely**: instructions say at most once in four or five lines, and `dialogue.limit_name`
+  takes the name out of a line ("Right, Lyn. Which…" → "Right. Which…") if one of the last four partner lines used it.
+- **At every accusation a partner stands by the player** (`engine._support_item`, mode `accuse_support`: the partner
+  with the player, else the leader) before the result (early wrong / weak / right, final wrong, Nora).
+- **At the deadline nobody asks questions**: back at the square once time is up or every clue is found, the returner
+  recaps, the leader sums up, then `time_final` / `final_urge` (both statements now); no waiting for the player.
+- **Passing through a searched place** (e.g. the Garden on the way to Nora's door): the partner says one short line
+  (`content.PASSING_LINE`, "Let's keep going") instead of the narrator's "already searched" recap, and the next card
+  (the door) is not blocked as busy.
+- **Evidence ~70–80 % is enough** (`engine.reason_holds`): the reason names, in any words, at least two of the three
+  deciding clues the team has found — the rehearsal photo (Ben and Iris on stage), the bell tower log (20:30 crossing),
+  the light in the repair shop (keys, 20:40). Used for the early accusation and **at Nora's door**: putting that
+  evidence to her (a challenge or accusation) makes her explain → the believe / police decision (it uses the one
+  early accusation).
+
 ## Running
 - Mac (author's): a LaunchAgent keeps http://localhost:8020 running; restart with `moon_game/start.sh`.
 - Windows: double-click `moon_game/start_windows.bat` (needs Python 3; installs `anthropic` and `pyserial`).
@@ -285,7 +305,7 @@ Nov 9–15 2026) so work can continue on any machine.
   `data/` are not committed.
 
 ## Testing
-- `cd moon_game && python3 -m unittest discover -s tests` (95 tests: rules, roads / two out / pats / tiredness / calls / time pressure, retired cards / doors, acceptance tests A01–A11,
+- `cd moon_game && python3 -m unittest discover -s tests` (105 tests: rules, roads / two out / pats / tiredness / calls / time pressure, retired cards / doors, acceptance tests A01–A11,
   flicker, serial bridge; the 2 serial/flicker tests need a Unix pty and are skipped on Windows).
 - On Windows, scripts should call `http://127.0.0.1:8020` (Python's `localhost` tries IPv6 first: ~2 s per request).
 - Never test in a browser on the author's live server while they might be playing: opening the game page takes
