@@ -33,7 +33,28 @@ const Speech = {
   ctx: null,
   lastLevelSent: 0,
 
+  // Pause / resume (the gear menu's Pause): the voice stops mid-line and the script waits; resume carries on
+  paused: false,
+  _resumeWaiters: [],
+  pause() {
+    this.paused = true;
+    if (this.audio) { try { this.audio.pause(); } catch (e) {} }
+    try { if (window.speechSynthesis) speechSynthesis.pause(); } catch (e) {}
+  },
+  resume() {
+    this.paused = false;
+    if (this.audio) { this.audio.play().catch(() => {}); }
+    try { if (window.speechSynthesis) speechSynthesis.resume(); } catch (e) {}
+    const w = this._resumeWaiters; this._resumeWaiters = [];
+    w.forEach((r) => r());
+  },
+  waitWhilePaused() {
+    return this.paused ? new Promise((r) => this._resumeWaiters.push(r)) : Promise.resolve();
+  },
+
   cancel() {
+    this.paused = false;
+    const w = this._resumeWaiters; this._resumeWaiters = []; w.forEach((r) => r());
     this.job++;
     if (this.audio) { try { this.audio.pause(); } catch (e) {} this.audio = null; }
     if (this.sfxAudio) { try { this.sfxAudio.pause(); } catch (e) {} this.sfxAudio = null; }
@@ -129,7 +150,7 @@ const Speech = {
         raf = requestAnimationFrame(tick);
       };
       const done = () => { cancelAnimationFrame(raf); URL.revokeObjectURL(url); document.dispatchEvent(new CustomEvent("mouth", { detail: { speaker, level: 0 } })); this._ringLevel(speaker, 0, true); resolve(true); };
-      a.onended = done; a.onerror = done; a.onpause = done;
+      a.onended = done; a.onerror = done; a.onpause = () => { if (!this.paused) done(); };   // a pause is not the end
       a.play().then(tick).catch((e) => {
         if (e && e.name === "NotAllowedError") this.onTtsError(speaker, "the browser blocked sound. Click anywhere on the page once to allow it.");
         done();
@@ -182,7 +203,7 @@ const Speech = {
       let fin = false; const done = () => { if (fin) return; fin = true; clearInterval(flap); clearInterval(guard); document.dispatchEvent(new CustomEvent("mouth", { detail: { speaker, level: 0 } })); this._ringLevel(speaker, 0, true); resolve(); };
       u.onend = done; u.onerror = done;
       const deadline = Date.now() + 4000 + text.length * 300;   // some browsers never fire onend
-      const guard = setInterval(() => { if (job !== this.job || Date.now() > deadline) { clearInterval(guard); speechSynthesis.cancel(); done(); } }, 200);
+      const guard = setInterval(() => { if (job !== this.job || (!this.paused && Date.now() > deadline)) { clearInterval(guard); speechSynthesis.cancel(); done(); } }, 200);
       speechSynthesis.speak(u);
     });
   },
@@ -237,7 +258,10 @@ const Speech = {
       const res = await results[i];
       if (job !== this.job) return "cancelled";
       if (res && res.sfx) { await this.sfx(res.sfx, job); if (job !== this.job) return "cancelled"; continue; }
+      await this.waitWhilePaused();
+      if (job !== this.job) return "cancelled";
       if (!res || res.cancelled || !res.text) continue;
+      if (this.onItem) this.onItem(items[i]);
       // Show the words when the voice is ready, so text and voice start together (playtest: the text often
       // appeared seconds before the voice). Never wait more than VOICE_WAIT_MS.
       const sp = items[i].speaker;
@@ -248,7 +272,8 @@ const Speech = {
       await this.say(sp, res.text, job);
       if (job !== this.job) return "cancelled";
       // A short breath between two lines (playtest: they ran straight into each other)
-      if (i < items.length - 1) await new Promise((r) => setTimeout(r, this.LINE_GAP_MS));
+      if (i < items.length - 1) await new Promise((r) => setTimeout(r, items[i].gap_ms || this.LINE_GAP_MS));
+      await this.waitWhilePaused();
       if (job !== this.job) return "cancelled";
     }
     return "done";

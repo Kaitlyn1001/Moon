@@ -36,11 +36,20 @@ NORA_RETURNS_AFTER_CLUES = 3       # new clues found at places (not counting the
 TIME_WARNING_MOVES = 6             # "the festival is about to start"
 TIME_UP_MOVES = 9                  # "no time left": one last thing where we are, then back to the square
 
+# The player says what they're going to do ("let's go to the Garden", "ok", "I'll go find the Reporter"): the
+# partner just agrees in a few words (mode "ack")
+DECISION_RE = (r"^\s*(ok(ay)?|sure|yes|yep|alright|all right|fine|sounds good|good idea|let'?s\b|let me\b|i'?ll\b|i will\b|"
+               r"i'?m going\b|we'?ll\b|we will\b|we go\b|go to\b|maybe (let|i)|ok(ay)? (so |maybe )?(let|i|we))")
+# A reply to "which plan?" that really chooses (otherwise it is news / a question, and the team responds to it)
+CHOICE_RE = (r"\b(first|second|former|latter|that one|this one|either|both|yes|yeah|ok(ay)?|sure|fine|go with|"
+             r"the (detective|reporter|magician)'?s?|plan|you (decide|pick|choose)|whatever|idk|i don'?t know)\b")
+
 # "I don't know" (the kickoff then starts without a debate)
 NO_IDEA_RE = (r"^\s*(idk|i ?d(o|o)n'?t know|dunno|no idea|not sure|nothing|no|nope|skip|let'?s (just )?(go|start)|"
               r"you (decide|pick|choose)|whatever)\b")
 
-# What a player's words pass on to the partners listening (CLUE id -> words that mention it)
+# What a player's words pass on to the partners listening (CLUE id -> words that mention it). Since 2026-11-25 a
+# mention only tells them THAT something was found (state.heard_of); the details are only what the player said.
 CLUE_MENTIONS = {
     "E1": r"\bcart\b|bakery|borrow|\bkey\b",
     "E3": r"repair shop|warehouse|repair|tools?\b|cloth|\block\b|light (was )?on|\blamp\b",
@@ -134,6 +143,7 @@ STYLE_RULES = ("Your role prompt and character sheet decide how you talk, how yo
                "pauses, '—' dashes): never write stage directions such as [angry], (sighs) or *laughs*, because "
                "everything you write is read aloud. Never belittle the player, never invent evidence, never dispute a "
                "confirmed fact just to argue. "
+               "What the player tells you they found or saw is true: never doubt it or call it only their word; ask for details if you need them. "
                "Never solve the case for the player: don't say who did it, who is ruled out, or 'only X is left'. Point them "
                "at what to compare (for example 'Where was everyone at that moment?') and let them draw the conclusion; once the "
                "player has said it, you may agree and add why. Only talk about clues in unlocked_evidence (what you have seen "
@@ -453,7 +463,9 @@ NPC_LINES = {
 # ---- Narrator (fixed / template text) --------------------------------------
 NARRATION = {
     "en": {
-        "opening": "Welcome to the Moon Festival. Last night, at half past eight, people in the town square noticed the golden moon lantern was gone. At nine, someone called us. It was too dark to search, so here we are this morning, and the festival starts tonight. You'll lead three investigation partners, and the Town Square is your base. Up to two partners can be out investigating at once, and you go along with one of them at a time. Time is short: the festival begins tonight. In the end, tell me who moved the lantern.",
+        "opening": "Welcome to the Moon Festival. Last night, at half past eight, people in the town square noticed the golden moon lantern was gone. At nine, someone called us.",
+        # 2026-11-25: said as its own line; the picture turns from the night square to the morning square here
+        "opening_morning": "It was too dark to search, so we've come to investigate this morning, and the festival starts tonight. You'll lead three investigation partners, and the Town Square is your base. Up to two partners can be out investigating at once, and you go along with one of them at a time. Time is short: the festival begins tonight. In the end, tell me who moved the lantern.",
         "ask_name": "And you, our lead investigator: what should the team call you? You can type it on the screen, or hold down the Space bar while you say it. That's how you talk to the team all game.",
         "welcome_named": "Welcome to the team, {name}.",
         "welcome_anon": "Welcome to the team, investigator.",
@@ -469,7 +481,8 @@ NARRATION = {
         "people": "Three residents are part of this case: Nora the gardener, who lives by the Garden; Ben the baker, who owns a big blue cart and grumbled that the festival blocks his shop door; and Iris, who runs the theater, which has a golden moon of its own. When a partner is at one of their places, set the partner down at that resident's door to knock. You can ask two questions per visit.",
         "first_question": "Five places lie around the square: the Bakery, the Bell Tower, the Repair Shop, the Garden and the Theater. To start, set that partner down at the place you picked.",
         "submit_hint": "Whenever you're sure, you can give your conclusion with Submit conclusion. You don't have to search every place.",
-        "first_move_warning": "Five places lie around the Town Square: the Bakery, the Bell Tower, the Repair Shop, the Garden and the Theater. Here's how it works. Pick up a partner and set them down at a place to search it. From there you can walk on together along the roads. Bring a partner back to the Town Square whenever you want the whole team's view.",
+        "places_intro": "Five places lie around the Town Square:",
+        "first_move_warning": "Here's how it works. Pick up a partner and set them down at a place to search it. From there you can walk on together along the roads. Bring a partner back to the Town Square whenever you want the whole team's view.",
         "tip_two_out": "Tip: you're with {bot} now. {other} is waiting at the {loc}; give {other} a shake whenever you want to go back to them.",
         "tip_tired_two": "Tip: {bot} stays here to rest. Give {other} a shake to go back to them, or bring a partner back to the Town Square to talk it over. Shake {bot} later to come back here.",
         "tip_tired": "Tip: {bot} stays here to rest. To carry on, give {others} at the Town Square a shake: they'll wake up and want to hear what you found. Shake {bot} later to come back here.",
@@ -477,7 +490,7 @@ NARRATION = {
         # The one next step said at a place where a resident lives (playtest: a clue line, a "what would
         # you ask Ben" and a reminder in a row was a pile of next steps)
         "trip_reminder_door": "We can knock on {npc}'s door while we're here. After that, we can walk on to {dests}, or head back to the Town Square.",
-        "next_step": "Tell us where you'd like to go first, then set one of us down there.",
+        "next_step": "When you're ready, set that partner down there. Or tell us if you'd rather go somewhere else.",
         "anything_unclear": "That's the basics. If anything is unclear, just ask us.",
         "kickoff_ask": "So, anything unclear? Ask away. Otherwise, any idea where we should start? If not, no problem: just say so and we'll get going.",
         "two_out": "{a} and {b} are already out investigating; that's as many as can go at once. Bring one of them back to the Town Square first. Nothing happened.",

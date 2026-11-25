@@ -254,6 +254,28 @@ Nov 9–15 2026) so work can continue on any machine.
 - **Nora never confesses at her door** any more; she keeps her lie, and the partner's hint says to accuse properly.
   The old confession / finale code is still there but no longer reached.
 
+## Author's playtest points (2026-11-25, seventh round)
+- Opening: the first narrator line is at night; the second ("It was too dark to search, so we've come to investigate
+  this morning…", item `scene: "square_day"`) turns the picture to the morning square (`Speech.onItem`). The placement
+  practice no longer shows the Theater picture.
+- The five places are named one by one with a 1 s pause (`places_intro`, items with `gap_ms`).
+- **Pause is a real pause**: the voice stops mid-line (`Speech.pause/resume`, the script waits), typing and the mic
+  are blocked, a card set down only shows a toast; Resume (gear menu or the button on the Paused banner) carries on.
+  A playtest had pressed Pause by accident and the practice then said "The game is paused…".
+- After the leader decides who goes where, the narrator says "When you're ready, set that partner down there. Or tell
+  us if you'd rather go somewhere else." (`next_step`).
+- **News at the square gets a reaction and ONE follow-up question** (`huddle_followup`), and the team waits for the
+  answer before anyone proposes a plan. At "which plan?", a reply that isn't a choice (`engine._is_choice`) gets a
+  reaction and the question again instead of being taken as a choice.
+- Shaking a partner out there: it asks where the player went and what they found (`resume`), no next step yet.
+- A clear decision from the player ("ok", "let's go to…", `content.DECISION_RE`) gets one short line (`ack`), no chime.
+- **A mention is not a clue**: when the player only mentions a clue, the listeners learn that something was found
+  there (`state.heard_of`, `clues_only_mentioned_by_the_player`), not its text; they ask for details. Partners must
+  believe what the player reports (`STYLE_RULES`).
+- When Claude can't be reached the "answer" fallback says "Sorry, I lost my train of thought… say that again?"
+  instead of listing the clues (it looked like ignoring the player).
+- Ben's "on stage from twenty past eight to twenty to nine" matches the 4.2 timeline (rehearsal 20:20-20:40).
+
 ## Running
 - Mac (author's): a LaunchAgent keeps http://localhost:8020 running; restart with `moon_game/start.sh`.
 - Windows: double-click `moon_game/start_windows.bat` (needs Python 3; installs `anthropic` and `pyserial`).

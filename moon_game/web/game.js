@@ -103,11 +103,14 @@ Speech.onSpeaker = (s) => { $("#stageAv").classList.toggle("on", !!s); $("#moonL
 // a resident's house while their door is open, the place of the partner they're with, or the square.
 const SCENES = ["square_day", "square_night", "bakery", "bell_tower", "warehouse", "garden", "theater", "house_ben", "house_iris", "house_nora"];
 SCENES.forEach((n) => { const i = new Image(); i.src = `/web/img/${n}.jpg`; });
-let sceneNow = null, sceneLayer = 0;
+let sceneNow = null, sceneLayer = 0, morningNow = false;
+Speech.onItem = (it) => { if (it.scene === "square_day" && !morningNow) { morningNow = true; setScene(); } };
 function sceneFor() {
   if (!S) return "square_night";
-  if (S.phase === "introduction" && S.practice === "back") return "theater";   // the Detective stands there
-  if (["setup", "introduction", "reveal", "ended"].includes(S.phase)) return "square_night";
+  // The opening is at night until the narrator says the team came back in the morning (item "scene"); the placement
+  // practice keeps the square in view (author, 2026-11-25)
+  if (S.phase === "introduction") return (runningScript && runningScript.purpose === "intro" && !morningNow) ? "square_night" : "square_day";
+  if (["setup", "reveal", "ended"].includes(S.phase)) return "square_night";
   if (S.visit && S.visit.npc) return "house_" + S.visit.npc;
   const b = S.active;
   const loc = b && S.bots[b] ? S.bots[b].location : "square";
@@ -291,8 +294,16 @@ function renderTripBar() {
 }
 
 // What the player is meant to do right now, in a few words (author, 2026-11-24: "say which stage we're in")
+// Pause = everyone stops talking right where they are; nothing moves on until Resume (author, 2026-11-25)
+async function setGamePaused(on) {
+  if (on) Speech.pause(); else Speech.resume();
+  await api("/api/game/pause", { paused: on });
+  await refresh();
+}
+
 function currentStep() {
   if (!S || !["investigation", "final_discussion"].includes(S.phase)) return null;
+  if (S.paused) return ["Paused:", "press Resume to carry on."];
   if (runningScript || asking) return ["Listening…", "a partner is talking. Wait until they finish."];
   if (S.visit) {
     if (!S.visit.choice) return ["At the door:", `tell ${speakerName(S.visit.bot_id)} who asks ${S.visit.npc_name} the two questions.`];
@@ -481,6 +492,7 @@ function onScanResult(ev) {
   if (ev.status === "practice" || ev.status === "practice_hint") { refresh(); playScript(ev.script).then(refresh); return; }
   if (ev.status === "practice_finished") { finishIntro(ev.script); return; }
   if (ev.status === "busy" || ev.status === "retry") { toast(ev.message); return; }
+  if (ev.status === "paused") { toast(ev.message, 4000); return; }      // shown, never spoken while paused
   if (ev.message) { toast(ev.message, 6000); narrate(ev.message); }
 }
 
@@ -508,6 +520,7 @@ let asking = null;
 async function ask(text, botId) {
   text = (text || "").trim();
   if (!text) return;
+  if (S && S.paused) { toast("The game is paused. Press Resume to carry on."); return; }
   if (asking) { toast(`Still waiting for ${asking} to answer…`); return; }
   Speech.cancel();
   addLog("player", text);
@@ -555,6 +568,7 @@ Recorder.onState = (on, finalText, reason) => {
 
 async function toggleRec(target, botOverride) {
   if (Recorder.active) { Recorder.stop(); return; }
+  if (S && S.paused) { toast("The game is paused. Press Resume to carry on."); return; }
   if (!Recorder.supported) { toast("Speech recognition isn't available in this browser — use Chrome, or type."); return; }
   recTarget = target;
   Recorder.botOverride = botOverride || null;
@@ -764,7 +778,8 @@ function wire() {
     if (r.script) finishIntro(r.script); else refresh();
   };
   $("#btnNew").onclick = () => { if (confirm("Restart and start a new game? The current game will be cleared.")) newGame(); };
-  $("#btnPause").onclick = async () => { await api("/api/game/pause", { paused: !S.paused }); refresh(); };
+  $("#btnPause").onclick = () => setGamePaused(!S.paused);
+  $("#btnResume").onclick = () => setGamePaused(false);
   $("#btnRec").onclick = () => toggleRec("ask");
   $("#btnSend").onclick = () => { ask($("#txt").value); $("#txt").value = ""; };
   $$("[data-vchoice]").forEach((b) => b.onclick = () => chooseVisit(b.dataset.vchoice));

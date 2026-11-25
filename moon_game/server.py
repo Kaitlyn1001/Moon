@@ -11,6 +11,7 @@ feed the same GameEngine.scan().
 import json
 import os
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -521,6 +522,10 @@ def make_ask_script(text, bot_id=None, record=True):
     else:
         leader = D.detect_addressed_bot(text) or (bot_id if bot_id in C.BOTS else None) or st["selected_bot_id"]
     mode = "final_discussion" if phase in ("final_discussion", "answer_confirmation") else "answer"
+    decided = (mode == "answer" and "?" not in text and re.search(C.DECISION_RE, text, re.I)
+               and not st.get("visit") and not st.get("huddle_wait"))
+    if decided:
+        mode = "ack"                  # "let's go to the Garden" -> "Okay, let's go!" and nothing more
     recap = bool(D.RECAP_RE.search(text))
     if recap:
         # "What do we know right now?" — one partner gives the whole organised picture
@@ -529,7 +534,7 @@ def make_ask_script(text, bot_id=None, record=True):
             leader = C.DISCUSSION_LEADER
     items = [{"speaker": leader, "kind": "llm", "mode": mode, "player_question": text}]
     # One partner answers properly; the others only add a quick aside (playtest: everyone answered in full)
-    n = 0 if (away or recap) else int(conv().get("followups", 0))
+    n = 0 if (away or recap or decided) else int(conv().get("followups", 0))
     others = [b for b in C.BOT_IDS if b != leader and not bot_cfg["bots"][b].get("muted")]
     start = len(st["transcript"]) % max(1, len(others))
     for i in range(min(n, len(others))):

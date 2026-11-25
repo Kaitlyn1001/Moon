@@ -73,11 +73,13 @@ def back(eng, dev, view=None):
     (view, or Skip), then part 2. The part-2 result is returned as r["huddle2"]."""
     r = tap(eng, dev, "square")
     if r.get("status") == "returned" and eng.state.get("huddle_wait"):
-        r["huddle2"] = eng.continue_huddle(view)              # two plans, then "which one?"
+        r["huddle2"] = eng.continue_huddle(view)              # two plans, then "which one?" (or a follow-up)
         eng.report_done(r["huddle2"]["script"]["move"])
-        if eng.state.get("huddle_wait"):
-            r["huddle3"] = eng.continue_huddle(None)          # the player leaves it to the leader
-            eng.report_done(r["huddle3"]["script"]["move"])
+        n = 3
+        while eng.state.get("huddle_wait") and n < 6:
+            r[f"huddle{n}"] = eng.continue_huddle(None)       # the player leaves it to the leader
+            eng.report_done(r[f"huddle{n}"]["script"]["move"])
+            n += 1
     return r
 
 
@@ -248,6 +250,11 @@ class RulesTest(unittest.TestCase):
         self.e.report_done(r["script"]["move"])
         self.assertTrue(self.st()["huddle_wait"])                   # the player tells them what happened
         r2 = self.e.continue_huddle("The Reporter is resting at the Bakery; Ben's cart is gone.")
+        # news first: a reaction and one follow-up question, then the team waits for the answer
+        self.assertEqual([i["mode"] for i in r2["script"]["items"]], ["huddle_react", "huddle_followup"])
+        self.e.report_done(r2["script"]["move"])
+        self.assertTrue(self.st()["huddle_wait"])
+        r2 = self.e.continue_huddle("Behind the bakery, the cart spot was empty.")
         self.assertEqual(r2["script"]["items"][-1]["mode"], "huddle_choose")
         self.assertNotIn("bot_2", {i["speaker"] for i in r2["script"]["items"]})
         self.e.report_done(r2["script"]["move"])
@@ -278,7 +285,7 @@ class RulesTest(unittest.TestCase):
         self.assertTrue(self.st()["huddle_wait"])
         self.e.tag_removed("esp32-2")
         # part 2: two partners propose two different plans, the Detective asks the player to choose — waits again
-        r2 = self.e.continue_huddle("I think the photo clears Ben.")
+        r2 = self.e.continue_huddle("I think Ben is innocent.")
         llm = [i for i in r2["script"]["items"] if i["kind"] == "llm"]
         first, second = llm[0]["speaker"], llm[1]["speaker"]
         self.assertEqual((first, second), ("bot_3", "bot_2"))     # three partners: the returner proposes too
@@ -356,7 +363,34 @@ class RulesTest(unittest.TestCase):
         self.assertTrue(D.RULES_QUESTION_RE.search("how do I move?"))
         self.assertFalse(D.RULES_QUESTION_RE.search("I think the bakery"))
         self.assertNotIn("Five places lie", " ".join(C.NARRATION["en"][k] for k in ("next_step", "anything_unclear")))
-        self.assertIn("Five places lie", C.NARRATION["en"]["first_move_warning"])
+        self.assertIn("Five places lie", C.NARRATION["en"]["places_intro"])
+    def test_stage_two_news_is_answered_not_taken_as_a_choice(self):
+        tap(self.e, "esp32-2", "theater")
+        r = self.e.scan("esp32-2", UIDS["square"]); self.e.tag_removed("esp32-2"); self.e.report_done(r["seq"])
+        r = self.e.continue_huddle("I'm not sure yet."); self.e.report_done(r["script"]["move"])
+        self.assertEqual(r["script"]["items"][-1]["mode"], "huddle_choose")
+        r = self.e.continue_huddle("wait, we also found the lantern already")      # news, not a choice
+        self.assertEqual([i["mode"] for i in r["script"]["items"]], ["huddle_react", "huddle_choose"])
+        self.e.report_done(r["script"]["move"])
+        r = self.e.continue_huddle("the first one")
+        self.assertEqual(r["script"]["items"][0]["mode"], "huddle_summary")
+        self.assertEqual(r["script"]["items"][-1]["text"], C.NARRATION["en"]["next_step"])
+        self.assertTrue(C.NARRATION["en"]["next_step"].startswith("When you're ready, set that partner down"))
+
+    def test_opening_lists_the_places_a_second_apart(self):
+        items = self.e._intro_rest_items()
+        places = [i for i in items if i.get("gap_ms") == 1000]
+        self.assertEqual([i["text"] for i in places][1:], ["The Bakery.", "The Bell Tower.", "The Repair Shop.",
+                                                          "The Garden.", "The Theater."])
+
+    def test_a_decision_gets_a_short_answer(self):
+        import re
+        for t in ("ok", "lets go back to the town square", "ok maybe let me go to find the reporter first"):
+            self.assertTrue(re.search(C.DECISION_RE, t, re.I), t)
+        self.assertFalse(re.search(C.DECISION_RE, "who has a key?", re.I) and "?" not in "who has a key?")
+        self.assertIn("ack", D.MAX_WORDS)
+        self.assertNotIn("Our clues so far", D.fallback_line(self.e, "bot_3", "answer"))
+
     def test_after_a_clue_the_question_to_the_player_comes_last(self):
         r = tap(self.e, "esp32-2", "theater")
         self.assertEqual({i["speaker"] for i in r["script"]["items"]}, {"narrator", "bot_2"})
@@ -560,10 +594,14 @@ class RulesTest(unittest.TestCase):
         self.e.add_line("player", "The Reporter found a log at the bell tower: the cart crossed the bridge at 20:20.",
                         kind="player")                               # the player tells the Magician
         ctx = D.build_context(self.e, "bot_3", "answer", "and?")
-        self.assertIn("E6", [e["id"] for e in ctx["unlocked_evidence"]])
+        # a mention only tells him something was found at the Bell Tower; the log itself he hasn't seen
+        self.assertNotIn("E6", [e["id"] for e in ctx["unlocked_evidence"]])
+        self.assertEqual([m["found_at"] for m in ctx["clues_only_mentioned_by_the_player"]], ["Bell Tower"])
         self.assertNotIn("E5", [e["id"] for e in D.build_context(self.e, "bot_1", "answer", "?")["unlocked_evidence"]])
         back(self.e, "esp32-3")                                      # at the square the Magician tells the Detective
-        self.assertTrue({"E5", "E6"} <= {e["id"] for e in D.build_context(self.e, "bot_1", "answer", "?")["unlocked_evidence"]})
+        det = {e["id"] for e in D.build_context(self.e, "bot_1", "answer", "?")["unlocked_evidence"]}
+        self.assertIn("E5", det)                                    # what the Magician saw himself
+        self.assertNotIn("E6", det)                                 # only heard of, never seen: the Reporter still has it
         self.assertIn("Never solve the case for the player", C.STYLE_RULES)
         self.assertNotIn("20:20", C.STYLE_RULES)
 
@@ -741,7 +779,8 @@ class RulesTest(unittest.TestCase):
         self.e.new_game()
         r = self.e.start_introduction()
         # background, then the name question; nobody introduces themselves before the name
-        self.assertEqual([i["speaker"] for i in r["script"]["items"]], ["narrator", "narrator"])
+        self.assertEqual([i["speaker"] for i in r["script"]["items"]], ["narrator", "narrator", "narrator"])
+        self.assertEqual(r["script"]["items"][1].get("scene"), "square_day")     # the morning picture from here
         r = self.e.set_player_name("Mia")
         items = r["script"]["items"]
         self.assertEqual([(i["speaker"], i.get("mode")) for i in items[1:4]],

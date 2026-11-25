@@ -347,6 +347,34 @@ class GameEngine:
                 if e in self.state["unlocked"] and e not in have:
                     have.append(e)
 
+    def hear_of(self, bots, eids):
+        """The player mentioned these clues: the partners listening know something was found, not what it says."""
+        h = self.state.setdefault("heard_of", {})
+        for b in bots:
+            have = h.setdefault(b, [])
+            for e in eids:
+                if e in self.state["unlocked"] and e not in have and e not in self.knows(b):
+                    have.append(e)
+
+    def heard_of(self, bot_id):
+        return [e for e in self.state.get("heard_of", {}).get(bot_id, []) if e not in self.knows(bot_id)]
+
+    def _is_choice(self, text):
+        """Does the player's answer to "which plan?" choose one (a place named in the plans, "the first", "ok"...)?"""
+        if re.search(C.CHOICE_RE, text, re.I):
+            return True
+        plans = " ".join(t["text"] for t in self.state["transcript"][-6:] if t["speaker"] in C.BOTS)
+        for l in C.LOCATION_IDS:
+            name = C.LOCATIONS[l]["en"]
+            if re.search(re.escape(name), text, re.I) and re.search(re.escape(name), plans, re.I):
+                return True
+        return False
+
+    def _brings_news(self, text):
+        """The player is telling the team something they found (a clue mentioned, or a few words of report)."""
+        return bool(text) and (any(re.search(rx, text, re.I) for rx in C.CLUE_MENTIONS.values())
+                               or bool(re.search(r"\b(found|find|saw|see|discovered|learned|said|says|told)\b", text, re.I)))
+
     def pool_knowledge(self, bots):
         """Partners together at the square tell each other what they know."""
         allk = set()
@@ -379,7 +407,7 @@ class GameEngine:
             entry["heard"] = sorted(heard)
             if speaker == "player":
                 # The player passes news on: the partners listening learn the clues the player mentions
-                self.learn(entry["heard"], [e for e, rx in C.CLUE_MENTIONS.items() if re.search(rx, text, re.I)])
+                self.hear_of(entry["heard"], [e for e, rx in C.CLUE_MENTIONS.items() if re.search(rx, text, re.I)])
             if script_id and idx is not None:
                 entry["sid"], entry["idx"] = script_id, int(idx)
             self.state["transcript"].append(entry)
@@ -473,7 +501,8 @@ class GameEngine:
             sid = self._new_script_id()
             # Part 1: the background, then the player is asked for their name. The game waits for the
             # answer (set_player_name); the partners introduce themselves after it (author, 2026-11-24).
-            items = [{"speaker": "narrator", "kind": "fixed", "text": self.N("opening")}]
+            items = [{"speaker": "narrator", "kind": "fixed", "text": self.N("opening")},
+                     {"speaker": "narrator", "kind": "fixed", "text": self.N("opening_morning"), "scene": "square_day"}]
             items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("ask_name")})
             self._log("phase", phase="introduction")
             self._save()
@@ -511,6 +540,9 @@ class GameEngine:
         items = [{"speaker": "narrator", "kind": "fixed", "text": self.N("e0_intro", title=e0["title"], text=e0["text"])}]
         items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("people")})
         items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("map_note")})
+        items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("places_intro"), "gap_ms": 1000})
+        for loc in ("bakery", "bell_tower", "warehouse", "garden", "theater"):
+            items.append({"speaker": "narrator", "kind": "fixed", "text": f"The {C.loc_name(loc, 'en')}.", "gap_ms": 1000})
         items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("first_move_warning")})
         # First huddle: the Detective asks the player first; the rest waits for their answer
         items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("anything_unclear")})
@@ -1015,9 +1047,25 @@ class GameEngine:
                               "huddle": {"evidence": "E0", "move": 0, "kickoff": True, "speaker": leader}})
                 items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("next_step")})
                 purpose = "huddle3"
+            elif (w.get("stage", 1) == 1 and not w.get("followed_up") and not w.get("kickoff")
+                  and self._brings_news(view)):
+                # The player brought news (playtest: "we also found the lantern" got no "where?"): one partner reacts,
+                # another asks one follow-up question; the team waits for the answer before anyone proposes a plan
+                first, second = self._huddle_cast(seq, returner)[:2]
+                items.append({"speaker": first, "kind": "llm", "mode": "huddle_react", "player_question": view})
+                items.append({"speaker": second if second != first else leader, "kind": "llm", "mode": "huddle_followup",
+                              "player_question": view})
+                w["followed_up"] = True
+                purpose = "huddle2"
+            elif w.get("stage") == 2 and view and not self._is_choice(view):
+                # Not a choice but news or a question (playtest: it was taken as "the Magician's plan" and ignored)
+                first = self._huddle_cast(seq, returner)[0]
+                items.append({"speaker": first, "kind": "llm", "mode": "huddle_react", "player_question": view})
+                items.append({"speaker": leader, "kind": "llm", "mode": "huddle_choose"})
+                purpose = "huddle2"
             elif w.get("stage", 1) == 1 and not st["notices"].get("time_up") and not self.all_clues_found():
                 first, second = self._huddle_cast(seq, returner)[:2]
-                if w.get("wake") and view:
+                if w.get("wake") and view and not w.get("followed_up"):
                     # The player just told the partners at the square what happened: they react to it first
                     items.append({"speaker": first, "kind": "llm", "mode": "huddle_react", "player_question": view})
                 items.append({"speaker": first, "kind": "llm", "mode": "huddle_opinion", "player_question": view})

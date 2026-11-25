@@ -33,7 +33,7 @@ MAX_SENTENCES = {"intro": 4, "discovery": 3, "response": 3, "answer": 3, "final_
                  "huddle_challenge": 3, "huddle_rebut": 3, "huddle_third": 4, "huddle_summary": 2,
                  "confession_recap": 4, "confession_reaction": 3, "case_closed": 5, "npc": 4,
                  "tired": 3, "resume": 3, "call_share": 3, "call_open": 3, "call_reply": 3, "time_warning": 3,
-                 "time_up": 3, "discovery_brief": 2, "huddle_choose": 2, "square_greet": 2, "kickoff_ask": 2, "kickoff_start": 3, "huddle_react": 2}
+                 "time_up": 3, "discovery_brief": 2, "huddle_choose": 2, "square_greet": 2, "kickoff_ask": 2, "kickoff_start": 3, "huddle_react": 2, "huddle_followup": 2, "ack": 1}
 # Spoken-length budget per line (English words; Chinese ≈ 2 characters per word). A 45-word line is ~17 s
 # of speech — playtests showed 70-word lines (~27 s) made every exchange drag. Huddles get more lines
 # (2026-11-16: "the huddle is too short"), each still short, so it sounds like a conversation.
@@ -44,7 +44,7 @@ MAX_WORDS = {"intro": 26, "discovery": 32, "response": 35, "answer": 35, "final_
              "huddle_challenge": 30, "huddle_rebut": 28, "huddle_third": 35, "huddle_summary": 32,
              "confession_recap": 40, "confession_reaction": 22, "case_closed": 55, "npc": 55,
              "tired": 38, "resume": 35, "call_share": 35, "call_open": 30, "call_reply": 35, "time_warning": 26,
-             "time_up": 30, "discovery_brief": 22, "huddle_choose": 22, "square_greet": 25, "kickoff_ask": 28, "kickoff_start": 32, "huddle_react": 30}
+             "time_up": 30, "discovery_brief": 22, "huddle_choose": 22, "square_greet": 25, "kickoff_ask": 28, "kickoff_start": 32, "huddle_react": 30, "huddle_followup": 20, "ack": 10}
 
 _client = None
 _client_error = None
@@ -178,10 +178,14 @@ def build_context(engine, bot_id, mode, player_question=None, evidence_id=None, 
         "resident_doors": {"Ben": "Bakery", "Iris": "Theater", "Nora": "Garden"},
         # The whole game's spoken dialogue, oldest first: partners never forget a clue or what anyone said
         "whole_game_dialogue": [f"{_speaker_label(t['speaker'], lang)}: {t['text']}" for t in lines],
-        "clues_you_havent_heard_about": sum(1 for e in st["unlocked"] if e not in known),
+        "clues_you_havent_heard_about": sum(1 for e in st["unlocked"] if e not in known and e not in engine.heard_of(bot_id)),
+        # The player only mentioned these: you know something was found there, nothing more than their own words
+        "clues_only_mentioned_by_the_player": [{"found_at": C.loc_name(C.EVIDENCE[e]["location"], lang),
+                                                "what_you_know": "only what the player said about it (whole_game_dialogue); ask them for details"}
+                                               for e in engine.heard_of(bot_id)] if st["phase"] not in ("reveal", "ended") else [],
         "knowledge_note": ("You only know the clues in unlocked_evidence and what you heard yourself (whole_game_dialogue). "
                            "Partners who were elsewhere may have found more (clues_you_havent_heard_about); never guess what. "
-                           "The player passes news on."),
+                           "The player passes news on. Believe what the player tells you (they were there); if you need more, ask them."),
         "memory_note": ("whole_game_dialogue is everything said aloud this game, in order. Use it to remember what "
                         "partners, residents and the player said earlier; recent_dialogue is just the latest part. "
                         "Never contradict something that was said or found earlier."),
@@ -301,12 +305,14 @@ MODE_INSTRUCTIONS = {
         "chime": "Another partner has just answered the player (the last line in recent_dialogue). Add a quick aside of your own, in character: ONE short sentence (two at most), a reaction, a small extra angle, or a friendly jab. Never repeat or rephrase what they said; if you have nothing new, just react briefly. No proposal for the next trip.",
         "kickoff_ask": "The game is about to start and the team is at the Town Square. In ONE or two short sentences, ask the player, by name if you know it, whether anything about how this works is unclear, or where they'd like to start, and tell them it's fine to say they've no idea yet: then we'll just get going. No view of your own.",
         "kickoff_start": "The player has no idea yet where to start (player_question), and that's fine. In ONE or two short sentences, kindly say we'll just get going, and suggest one simple first step in plain words: '<partner> goes with you to <place>, because <plain reason>'. Use 'we'.",
+        "huddle_followup": "Team huddle at the Town Square. The player has just told the team some news (player_question) and a partner reacted. Ask the player ONE natural follow-up question about it, as yourself: where exactly, what did it look like, who was there, what did it say. Only ask about what is unclear from their words. One short sentence. No plans.",
+        "ack": "The player has just decided what to do (player_question). Agree in ONE very short sentence, at most eight words, in your own voice, about the decision itself ('Okay, let's go!', 'Right, the Repair Shop it is.', 'Sure, I'll wait here.'). No comment on clues, no advice, no question.",
         "huddle_react": "Team huddle at the Town Square. News has just been shared: respond_to.partner's report (respond_to.their_last_line) or what the player just told you (player_question). React to it as yourself: what it means, what it changes or doesn't prove yet, in your own method (a feeling is fine too: surprise, doubt, excitement). One or two short sentences. Don't propose where to go next and don't repeat the news.",
         "huddle_choose": "Team huddle at the Town Square. Two partners have just proposed two different plans (the last two lines of recent_dialogue). In one short sentence, ask the player by name which plan they want, naming both plans plainly by place (e.g. 'the Theater or the Bell Tower?'). Nothing else.",
         "square_greet": "The player has just come back to the Town Square on their own and woken you and the other partners there. Greet them in your own way, then ask in ONE sentence: where is the partner who went out with them (partners_out, by name; resting?) and what did they find? If nobody is out, ask what the plan is. Two short sentences at most. Don't guess what they found.",
         "discovery_brief": "You have just read the clue aloud. Add ONE short sentence of your own careful interpretation (do not repeat the clue). Ask nothing and suggest no next step: something else is said right after you.",
         "tired": "You've walked to several places in a row with the player (your_outing) and you're worn out. Say so in your own way: you'll rest right here for a while. Then, in one sentence, tell the player what they could do meanwhile: if another partner is out (partners_out), go back to them; if nobody else is out, wake the partners at the Town Square and bring one out. Two partners can't be out with a third, so never suggest bringing someone out when another partner is already out. If festival_soon is in the task, also say time is short. Two or three short sentences. No question at the end.",
-        "resume": "The player has just come back to you (you were waiting out here at your place; if you were resting, you're rested now). Greet them in your own way ('You're back!'), and in one sentence pick up from what happened while they were away (whole_game_dialogue: what the other partner found or said on the phone). End with what we do next from here: a road from legal_destinations, a door to knock on here, or heading back to the square. Two or three short sentences.",
+        "resume": "The player has just come back to you (you were waiting out here at your place; if you were resting, you're rested now). You were NOT with them, so you don't know where they went or what they found. Greet them in your own way and ask where they've been and whether they found anything new ('You're back! Where did you go? Anything new?'). Don't propose a next step yet. One or two short sentences.",
         "time_warning": "Most places have been searched now and the festival is about to start: in your own way, tell the player time is running short, and end by asking them what they make of this new clue. One or two short sentences.",
         "time_up": "The festival is about to begin: there's no time left to walk anywhere new. In your own way, tell the player: if there's one last thing to do right here (a resident's door at this place), now is the moment; then back to the Town Square to decide who moved the lantern. One or two short sentences.",
         "visit_partner_ask": "You are at the resident's door with the player, who has asked you to put a question to the resident (player_question). Ask the resident ONE good question yourself, speaking to them directly by name, through your own method and building on what was said at this door (recent_dialogue). Use clues you know (unlocked_evidence) if useful. One or two short sentences ending in the question. Ask about something DIFFERENT from every question already asked at this door (recent_dialogue).",
@@ -434,7 +440,7 @@ def build_request(engine, bot_cfgs, shared_rules, bot_id, mode, player_question=
     return system, [{"role": "user", "content": content}], ctx
 
 
-KEEP_SENTENCE = {"visit_partner_ask": r"\?", "kickoff_start": r"goes with you|go with you", "huddle_probe": r"\?", "square_greet": r"\?", "huddle_choose": r"\?", "time_warning": r"\?",
+KEEP_SENTENCE = {"visit_partner_ask": r"\?", "huddle_followup": r"\?", "kickoff_start": r"goes with you|go with you", "huddle_probe": r"\?", "square_greet": r"\?", "huddle_choose": r"\?", "time_warning": r"\?",
                  
                  "huddle_ask": r"\?", "discovery": r"\?", "huddle_summary": r"goes with you|go with you",
                  "huddle_opinion": r"let'?s|we (could|should|can)",
@@ -502,7 +508,7 @@ def fallback_line(engine, bot_id, mode, player_question=None, evidence_id=None):
         "intro": f"I'm {b['en']} — the partner who {b['tendency_en']}.",
         "discovery": f"This clue is on the evidence board now. What do you make of it, {st.get('player_name') or 'investigator'}?",
         "response": "That's worth checking against the other clues on the board.",
-        "answer": f"Our clues so far: {', '.join(titles)}. From where I am, I can go to {', '.join(dests)}.",
+        "answer": "Sorry, I lost my train of thought for a second. Could you say that again?",
         "final_discussion": f"Our clues are: {', '.join(titles)}. Think about which two confirm each other.",
         "reveal_reaction": "So that's what happened. Thank you for leading us to the truth.",
         "visit_greet": "Hello, sorry to bother you. We're looking into the missing moon lantern.",
@@ -513,6 +519,8 @@ def fallback_line(engine, bot_id, mode, player_question=None, evidence_id=None):
         "square_greet": "You're back! Where are the others, and what did you find?",
         "huddle_choose": "So, which plan do you like better?",
         "huddle_react": "Now that is worth thinking about.",
+        "huddle_followup": "Where exactly was that?",
+        "ack": "Okay, let's go.",
         "kickoff_ask": "Anything unclear? Or tell us where you'd like to start. No idea yet is fine too.",
         "kickoff_start": "No problem, let's just get going. The Reporter goes with you to the Bakery to start.",
         "discovery_brief": "That's on the board now.",
