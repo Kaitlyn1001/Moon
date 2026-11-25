@@ -14,8 +14,42 @@
 //   NPC <who> <0|1>      full on / off       who = BEN | IRIS | NORA | ALL   (no reply)
 //   NPC OFF              all off
 //   TEST ON / TEST OFF   start / stop the test loop (TEST OFF also turns everything off)
+//
+// Five place lights (2026-11-25): one plain LED per place (Bakery, Bell Tower, Repair Shop, Garden, Theater) on
+// pins chosen in the Bot console (the game sends them on connect, so rewiring needs no new upload):
+//   PLACEPINS b,t,r,g,h   the five pins in that order, -1 = none (reply OK PLACEPINS)
+//   PLACES 10110          which of the five are on, same order (no reply)
+//   PINTEST <pin>         light one pin for 2 s to find which LED it is (reply OK PINTEST <pin>; only the
+//                         pins in TEST_OK, never 27 / 32 / 33)
 
 const char* BOARD_ID = "npc-lights";   // NOT esp32-N: those names belong to the four partner bots
+const int NP = 5;
+int placePins[NP] = {-1, -1, -1, -1, -1};
+const int TEST_OK[] = {4, 5, 7, 8, 12, 13, 14, 15, 19, 20, 21, 22, 25, 26};   // Feather V2 output pins
+int testPin = -1;
+unsigned long testPinUntil = 0;
+
+bool pinAllowed(int p) {
+  for (int q : TEST_OK) if (q == p) return true;
+  return false;
+}
+
+void setPlaces(String bits) {
+  for (int i = 0; i < NP; i++)
+    if (placePins[i] >= 0) digitalWrite(placePins[i], (i < (int)bits.length() && bits[i] == '1') ? HIGH : LOW);
+}
+
+void setPlacePins(String list) {
+  for (int i = 0; i < NP; i++) if (placePins[i] >= 0) digitalWrite(placePins[i], LOW);
+  for (int i = 0; i < NP; i++) {
+    int comma = list.indexOf(',');
+    String part = comma >= 0 ? list.substring(0, comma) : list;
+    list = comma >= 0 ? list.substring(comma + 1) : "";
+    int p = part.length() ? part.toInt() : -1;
+    placePins[i] = pinAllowed(p) ? p : -1;
+    if (placePins[i] >= 0) { pinMode(placePins[i], OUTPUT); digitalWrite(placePins[i], LOW); }
+  }
+}
 const int N = 3;
 const int PINS[N] = {27, 32, 33};
 const char* NAMES[N] = {"BEN", "IRIS", "NORA"};
@@ -62,6 +96,18 @@ void handle(String cmd) {
   else if (cmd == "NPC OFF") { testMode = false; setAll(0); }
   else if (cmd.startsWith("NPCL ")) { testMode = false; apply(cmd.substring(5), true); }
   else if (cmd.startsWith("NPC ")) { testMode = false; apply(cmd.substring(4), false); }
+  else if (cmd.startsWith("PLACEPINS ")) { setPlacePins(cmd.substring(10)); Serial.println("OK PLACEPINS"); }
+  else if (cmd.startsWith("PLACES ")) setPlaces(cmd.substring(7));
+  else if (cmd.startsWith("PINTEST ")) {
+    int p = cmd.substring(8).toInt();
+    if (!pinAllowed(p)) Serial.println("ERR:pin not allowed");
+    else {
+      if (testPin >= 0) digitalWrite(testPin, LOW);
+      pinMode(p, OUTPUT); digitalWrite(p, HIGH);
+      testPin = p; testPinUntil = millis() + 2000;
+      Serial.print("OK PINTEST "); Serial.println(p);
+    }
+  }
   else if (cmd.length()) Serial.println("ERR:unknown command");
 }
 
@@ -78,6 +124,12 @@ void loop() {
     char c = Serial.read();
     if (c == '\n' || c == '\r') { if (line.length()) handle(line); line = ""; }
     else if (line.length() < 60) line += c;
+  }
+  if (testPin >= 0 && millis() > testPinUntil) {
+    bool isPlace = false;                       // a pin that is also a place light keeps its place state
+    for (int i = 0; i < NP; i++) if (placePins[i] == testPin) isPlace = true;
+    if (!isPlace) digitalWrite(testPin, LOW);
+    testPin = -1;
   }
   if (testMode) {
     unsigned long now = millis();

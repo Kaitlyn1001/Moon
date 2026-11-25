@@ -159,6 +159,32 @@ function boardOf(b) { const d = devOf(b); return (HW.boards || []).find((x) => x
 
 async function loadHW() { HW = await api("/api/hw/status"); renderHW(); renderShakeLive(); renderNpcLeds(); }
 
+// ------------------------------------------------------------------ place lights (npc-lights board)
+const PLACE_LEDS = [["bakery", "Bakery"], ["bell_tower", "Bell Tower"], ["warehouse", "Repair Shop"], ["garden", "Garden"], ["theater", "Theater"]];
+const LED_PINS = [4, 5, 7, 8, 12, 13, 14, 15, 19, 20, 21, 22, 25, 26];     // the firmware's TEST_OK list
+
+async function testPin(pin) {
+  const r = await api("/api/hw/raw", { device_id: "npc-lights", line: `PINTEST ${pin}` });
+  if (!r.ok) toast("The residents' lights board isn't connected.");
+}
+
+function renderPlaceLeds() {
+  const cfg = CFG.place_leds || {};
+  $("#pinFinder").innerHTML = LED_PINS.map((p) => `<button data-pintest="${p}" title="Light pin ${p} for 2 s">${p}</button>`).join("");
+  $$("[data-pintest]").forEach((b) => b.onclick = () => testPin(b.dataset.pintest));
+  $("#placeLeds").innerHTML = PLACE_LEDS.map(([loc, name]) => `<div class="placeled"><b>${name}</b>
+      <select data-placeled="${loc}"><option value="-1">— no light —</option>${LED_PINS.map((p) => `<option value="${p}" ${Number(cfg[loc]) === p ? "selected" : ""}>pin ${p}</option>`).join("")}</select>
+      <button data-placetest="${loc}">Test</button></div>`).join("");
+  $$("[data-placeled]").forEach((sel) => sel.onchange = async () => {
+    CFG = await api("/api/botconfig", { place_leds: { [sel.dataset.placeled]: Number(sel.value) } });
+    toast("Saved");
+  });
+  $$("[data-placetest]").forEach((b) => b.onclick = () => {
+    const pin = Number($(`[data-placeled="${b.dataset.placetest}"]`).value);
+    if (pin < 0) toast("Choose a pin first."); else testPin(pin);
+  });
+}
+
 // The residents' lights board ("npc-lights", firmware/npc_lights): one badge on each resident's card
 function renderNpcLeds() {
   const on = (HW.boards || []).some((b) => b.device_id === "npc-lights" && b.connected);
@@ -348,6 +374,7 @@ document.addEventListener("mouth", (e) => {
   renderConversationControls();
   renderAmbience();
   renderShake();
+  renderPlaceLeds();
   connectEvents((ev) => {
     if (ev.type !== "shake") return;
     const who = ev.bot_id && CFG.bots[ev.bot_id] ? CFG.bots[ev.bot_id].meta.en : "Unknown bot";

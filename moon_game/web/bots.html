@@ -53,6 +53,12 @@
   .npccard { border:1px solid var(--line); border-top:3px solid var(--c); border-radius:14px; padding:14px; background:var(--night2); display:grid; gap:10px; }
   .npchead { display:flex; align-items:baseline; gap:8px; }
   .npchead b { font:600 18px var(--serif); }
+  .pinfinder { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0 12px; }
+  .pinfinder button { min-width:52px; }
+  .placeleds { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:10px; }
+  .placeled b { white-space:nowrap; } .placeled select { width:auto; }
+  .placeled { border:1px solid var(--line); border-radius:12px; padding:10px 12px; display:flex; align-items:center; gap:8px; background:var(--night2); }
+  .placeled b { flex:1; }
   .npcled { font-size:12px; padding:2px 8px; border-radius:999px; border:1px solid var(--line); white-space:nowrap; }
   .npcled.on { color:#7fd18b; border-color:#3f7a4a; background:rgba(63,122,74,.15); }
   .npcled.on::before { content:'● '; }
@@ -108,6 +114,13 @@
     </div>
     </div>
     <p class="small">Find a voice in the ElevenLabs Voice Library, copy its link (or ID), paste it here and press Save. Press Listen to hear it; the resident's light on the table (Ben blue, Iris red, Nora yellow) flickers with the voice.</p>
+  </section>
+  <section class="panel">
+    <h2>Place lights <span class="sub">one LED per place on the residents' lights board: lit once that place has been searched</span></h2>
+    <p class="small">Not sure which pin each LED is on? Press a pin below: that LED lights up for 2 seconds. <span class="npcled off" data-npcled="board">LED not connected</span></p>
+    <div class="pinfinder" id="pinFinder"></div>
+    <div class="placeleds" id="placeLeds"></div>
+    <p class="small">Choose each place's pin; it is saved at once and the board uses it straight away (no new upload needed). During a game the light of every searched place stays on; a new game turns them all off.</p>
   </section>
   <section class="panel">
     <h2>Background sounds <span class="sub">play while a partner is out with you at these places</span></h2>

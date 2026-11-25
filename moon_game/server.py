@@ -67,6 +67,9 @@ DEFAULT_VOICES = {   # ElevenLabs premade voices; change them on the bot page
 }
 
 
+# The five place lights on the npc-lights board (author, 2026-11-25): lit once that place has been searched
+PLACE_LIGHT_ORDER = ["bakery", "bell_tower", "warehouse", "garden", "theater"]
+PLACE_LED_PINS = [4, 5, 7, 8, 12, 13, 14, 15, 19, 20, 21, 22, 25, 26]     # the firmware's TEST_OK list
 AMBIENT_TRACKS = ("garden",)   # river.mp3 played at the Bridge / Small Dock, which left the map in version 3.0
 
 
@@ -80,6 +83,7 @@ def default_bot_config():
     cfg["ambience"] = {t: {"volume": 1.0, "under_speech": 0.4} for t in AMBIENT_TRACKS}
     # Shaking the partner who is speaking pauses the discussion (game/hardware.py ShakeDetector)
     cfg["shake"] = dict(SHAKE_DEFAULTS)
+    cfg["place_leds"] = {loc: -1 for loc in PLACE_LIGHT_ORDER}     # place -> GPIO on the npc-lights board
     for b in C.BOT_IDS:
         cfg["bots"][b] = {"prompt_text": None, "prompt_source": None, "muted": False, "pulse_ring": True,
                           "ring_color": C.BOTS[b]["color"],
@@ -109,6 +113,7 @@ def load_bot_config():
             for t in AMBIENT_TRACKS:
                 cfg["ambience"][t].update(saved.get("ambience", {}).get(t, {}))
             cfg["shake"].update({k: v for k, v in saved.get("shake", {}).items() if k in SHAKE_DEFAULTS})
+            cfg["place_leds"].update({k: int(v) for k, v in saved.get("place_leds", {}).items() if k in PLACE_LIGHT_ORDER})
             for b in C.BOT_IDS:
                 sb = saved.get("bots", {}).get(b, {})
                 v = sb.pop("voice", {})
@@ -187,6 +192,31 @@ def npc_lights_off():
     bridge.send(NPC_LIGHTS, "NPC OFF")
 
 
+_places_sent = {"bits": None}
+
+
+def send_place_pins():
+    pins = ",".join(str(int(bot_cfg["place_leds"].get(loc, -1))) for loc in PLACE_LIGHT_ORDER)
+    bridge.send(NPC_LIGHTS, f"PLACEPINS {pins}")
+    _places_sent["bits"] = None                  # resend which are lit
+
+
+def update_place_lights(force=False):
+    """Light the place LEDs of the places searched so far (all off before a game)."""
+    st = engine.state
+    searched = {u.get("location") for u in st.get("unlocked", {}).values()} if st.get("phase") != "setup" else set()
+    bits = "".join("1" if loc in searched else "0" for loc in PLACE_LIGHT_ORDER)
+    if force or bits != _places_sent["bits"]:
+        if bridge.send(NPC_LIGHTS, f"PLACES {bits}"):
+            _places_sent["bits"] = bits
+
+
+def npc_board_connected():
+    npc_lights_off()                              # ends the power-up test loop
+    send_place_pins()
+    update_place_lights(force=True)
+
+
 def npc_light_level(npc, level):
     return bridge.send(NPC_LIGHTS, f"NPCL {npc.upper()} {int(max(0, min(100, level)))}")
 
@@ -201,6 +231,8 @@ def ring_idle_all():
 
 def on_engine_event(ev):
     broadcast(ev)
+    if ev.get("type") == "state":
+        update_place_lights()
 
 
 engine.listeners.append(on_engine_event)
@@ -210,7 +242,7 @@ def on_hw_event(ev):
     broadcast(ev)
     if ev.get("event") == "connected":
         if ev.get("device_id") == NPC_LIGHTS:
-            threading.Timer(0.5, npc_lights_off).start()     # ends the power-up test loop
+            threading.Timer(0.5, npc_board_connected).start()     # test loop off, place pins, place lights
         else:
             threading.Timer(1.5, ring_idle_all).start()
     if ev.get("event") == "shake":
@@ -881,6 +913,10 @@ class Handler(BaseHTTPRequestHandler):
                     elif k in limits:
                         lo, hi = limits[k]
                         bot_cfg["shake"][k] = round(max(lo, min(hi, float(v))), 2)
+                for loc, pin in (b.get("place_leds") or {}).items():
+                    if loc in PLACE_LIGHT_ORDER:
+                        pin = int(pin)
+                        bot_cfg["place_leds"][loc] = pin if pin in PLACE_LED_PINS else -1
                 for t, patch in (b.get("ambience") or {}).items():
                     if t in AMBIENT_TRACKS:
                         for k in ("volume", "under_speech"):
@@ -905,6 +941,9 @@ class Handler(BaseHTTPRequestHandler):
             ring_idle_all()
             if "ambience" in b:
                 broadcast({"type": "ambience", "ambience": bot_cfg["ambience"]})   # the game page applies it at once
+            if "place_leds" in b:
+                send_place_pins()
+                update_place_lights(force=True)
             return bot_config_view()
         if path == "/api/botconfig/prompt":
             bid = b.get("bot_id")
