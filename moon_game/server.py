@@ -83,7 +83,8 @@ def default_bot_config():
     cfg["ambience"] = {t: {"volume": 1.0, "under_speech": 0.4} for t in AMBIENT_TRACKS}
     # Shaking the partner who is speaking pauses the discussion (game/hardware.py ShakeDetector)
     cfg["shake"] = dict(SHAKE_DEFAULTS)
-    cfg["place_leds"] = {loc: -1 for loc in PLACE_LIGHT_ORDER}     # place -> GPIO on the npc-lights board
+    # place -> GPIO on the npc-lights board; default = the author's wiring (LED 1-5, 2026-11-25)
+    cfg["place_leds"] = dict(zip(PLACE_LIGHT_ORDER, [25, 4, 26, 22, 20]))
     for b in C.BOT_IDS:
         cfg["bots"][b] = {"prompt_text": None, "prompt_source": None, "muted": False, "pulse_ring": True,
                           "ring_color": C.BOTS[b]["color"],

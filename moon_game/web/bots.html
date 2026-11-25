@@ -117,10 +117,12 @@
   </section>
   <section class="panel">
     <h2>Place lights <span class="sub">one LED per place on the residents' lights board: lit once that place has been searched</span></h2>
-    <p class="small">Not sure which pin each LED is on? Press a pin below: that LED lights up for 2 seconds. <span class="npcled off" data-npcled="board">LED not connected</span></p>
-    <div class="pinfinder" id="pinFinder"></div>
+    <p class="small">Each place shows the board pin its LED is wired to. Press <b>Test</b> to light that place's LED for 2 seconds. <span class="npcled off" data-npcled="board">LED not connected</span></p>
     <div class="placeleds" id="placeLeds"></div>
-    <p class="small">Choose each place's pin; it is saved at once and the board uses it straight away (no new upload needed). During a game the light of every searched place stays on; a new game turns them all off.</p>
+    <details class="small" style="margin-top:10px"><summary>Rewired a light? Find which pin an LED is on</summary>
+      <p>Press a pin: the LED on it lights up for 2 seconds. Then choose that pin for the place above (saved at once, no new upload needed).</p>
+      <div class="pinfinder" id="pinFinder"></div></details>
+    <p class="small">During a game the light of every searched place stays on; a new game turns them all off.</p>
   </section>
   <section class="panel">
     <h2>Background sounds <span class="sub">play while a partner is out with you at these places</span></h2>

@@ -162,6 +162,9 @@ async function loadHW() { HW = await api("/api/hw/status"); renderHW(); renderSh
 // ------------------------------------------------------------------ place lights (npc-lights board)
 const PLACE_LEDS = [["bakery", "Bakery"], ["bell_tower", "Bell Tower"], ["warehouse", "Repair Shop"], ["garden", "Garden"], ["theater", "Theater"]];
 const LED_PINS = [4, 5, 7, 8, 12, 13, 14, 15, 19, 20, 21, 22, 25, 26];     // the firmware's TEST_OK list
+// The names printed on the Feather ESP32 V2 board next to those pins
+const PIN_LABEL = { 4: "A5", 5: "SCK", 7: "RX", 8: "TX", 19: "MO", 20: "SCL", 21: "MI", 22: "SDA", 25: "A1", 26: "A0" };
+const pinName = (p) => PIN_LABEL[p] ? `${PIN_LABEL[p]} (GPIO${p})` : `GPIO${p}`;
 
 async function testPin(pin) {
   const r = await api("/api/hw/raw", { device_id: "npc-lights", line: `PINTEST ${pin}` });
@@ -170,10 +173,10 @@ async function testPin(pin) {
 
 function renderPlaceLeds() {
   const cfg = CFG.place_leds || {};
-  $("#pinFinder").innerHTML = LED_PINS.map((p) => `<button data-pintest="${p}" title="Light pin ${p} for 2 s">${p}</button>`).join("");
+  $("#pinFinder").innerHTML = LED_PINS.map((p) => `<button data-pintest="${p}" title="Light ${pinName(p)} for 2 s">${pinName(p)}</button>`).join("");
   $$("[data-pintest]").forEach((b) => b.onclick = () => testPin(b.dataset.pintest));
   $("#placeLeds").innerHTML = PLACE_LEDS.map(([loc, name]) => `<div class="placeled"><b>${name}</b>
-      <select data-placeled="${loc}"><option value="-1">— no light —</option>${LED_PINS.map((p) => `<option value="${p}" ${Number(cfg[loc]) === p ? "selected" : ""}>pin ${p}</option>`).join("")}</select>
+      <select data-placeled="${loc}"><option value="-1">— no light —</option>${LED_PINS.map((p) => `<option value="${p}" ${Number(cfg[loc]) === p ? "selected" : ""}>${pinName(p)}</option>`).join("")}</select>
       <button data-placetest="${loc}">Test</button></div>`).join("");
   $$("[data-placeled]").forEach((sel) => sel.onchange = async () => {
     CFG = await api("/api/botconfig", { place_leds: { [sel.dataset.placeled]: Number(sel.value) } });
