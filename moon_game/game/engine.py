@@ -547,7 +547,9 @@ class GameEngine:
         items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("map_note")})
         items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("places_intro"), "gap_ms": 1000})
         for loc in ("bakery", "bell_tower", "warehouse", "garden", "theater"):
-            items.append({"speaker": "narrator", "kind": "fixed", "text": f"The {C.loc_name(loc, 'en')}.", "gap_ms": 1000})
+            # The place's LED on the table fades in and out as it is named (author, 2026-12-01)
+            items.append({"speaker": "narrator", "kind": "fixed", "text": f"The {C.loc_name(loc, 'en')}.", "gap_ms": 1000,
+                          "place_light": loc})
         items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("first_move_warning")})
         # First huddle: the Detective asks the player first; the rest waits for their answer
         items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("anything_unclear")})

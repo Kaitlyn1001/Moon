@@ -264,6 +264,11 @@ console under ⚙ API keys (written only to the local `.env`).
   evidence to her (a challenge or accusation) makes her explain → the believe / police decision (it uses the one
   early accusation).
 
+## Place lights in the opening (2026-12-01)
+- Each place's LED stays lit once that place is searched (`server.update_place_lights`).
+- In the opening, as the narrator names each place, its LED fades in and out once (~1.6 s): item `place_light`
+  → page `Speech.onShow` → `/api/hw/place_pulse` → firmware `PLACEPULSE <0-4>` (place LEDs now always PWM).
+
 ## The case (content version 3.0 — New map.pdf, 2026-11-18; the case itself dates from 2026-11-10)
 
 The case was reworked so no single clue or ordinary question gives the answer. Saves from older case

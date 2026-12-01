@@ -19,6 +19,8 @@
 // pins chosen in the Bot console (the game sends them on connect, so rewiring needs no new upload):
 //   PLACEPINS b,t,r,g,h   the five pins in that order, -1 = none (reply OK PLACEPINS)
 //   PLACES 10110          which of the five are on, same order (no reply)
+//   PLACEPULSE <0-4>      that place's LED fades in and out once (~1.6 s), then back to its PLACES state; the
+//                         opening uses it while the narrator names each place (no reply)
 //   PINTEST <pin>         light one pin for 2 s to find which LED it is (reply OK PINTEST <pin>; only the
 //                         pins in TEST_OK, never 27 / 32 / 33)
 
@@ -28,6 +30,17 @@ int placePins[NP] = {-1, -1, -1, -1, -1};
 const int TEST_OK[] = {4, 5, 7, 8, 12, 13, 14, 15, 19, 20, 21, 22, 25, 26};   // Feather V2 output pins
 int testPin = -1;
 unsigned long testPinUntil = 0;
+bool placeOn[NP] = {false, false, false, false, false};
+unsigned long pulseStart[NP] = {0, 0, 0, 0, 0};
+bool pulsing[NP] = {false, false, false, false, false};
+const unsigned long PULSE_IN = 600, PULSE_HOLD = 300, PULSE_OUT = 700;
+
+// Place LEDs always go through PWM (analogWrite), so on/off and the fades never fight over the pin
+void placeWrite(int i, int pct) {
+  if (placePins[i] < 0) return;
+  pct = constrain(pct, 0, 100);
+  analogWrite(placePins[i], (pct * pct * 255) / 10000);
+}
 
 bool pinAllowed(int p) {
   for (int q : TEST_OK) if (q == p) return true;
@@ -35,19 +48,36 @@ bool pinAllowed(int p) {
 }
 
 void setPlaces(String bits) {
-  for (int i = 0; i < NP; i++)
-    if (placePins[i] >= 0) digitalWrite(placePins[i], (i < (int)bits.length() && bits[i] == '1') ? HIGH : LOW);
+  for (int i = 0; i < NP; i++) {
+    placeOn[i] = i < (int)bits.length() && bits[i] == '1';
+    if (!pulsing[i]) placeWrite(i, placeOn[i] ? 100 : 0);
+  }
+}
+
+void updatePulses() {
+  unsigned long now = millis();
+  for (int i = 0; i < NP; i++) {
+    if (!pulsing[i]) continue;
+    unsigned long t = now - pulseStart[i];
+    int pct;
+    if (t < PULSE_IN) pct = (int)(t * 100 / PULSE_IN);
+    else if (t < PULSE_IN + PULSE_HOLD) pct = 100;
+    else if (t < PULSE_IN + PULSE_HOLD + PULSE_OUT) pct = 100 - (int)((t - PULSE_IN - PULSE_HOLD) * 100 / PULSE_OUT);
+    else { pulsing[i] = false; placeWrite(i, placeOn[i] ? 100 : 0); continue; }
+    if (placeOn[i]) pct = 100;                   // a searched place stays fully lit
+    placeWrite(i, pct);
+  }
 }
 
 void setPlacePins(String list) {
-  for (int i = 0; i < NP; i++) if (placePins[i] >= 0) digitalWrite(placePins[i], LOW);
+  for (int i = 0; i < NP; i++) { placeWrite(i, 0); pulsing[i] = false; }
   for (int i = 0; i < NP; i++) {
     int comma = list.indexOf(',');
     String part = comma >= 0 ? list.substring(0, comma) : list;
     list = comma >= 0 ? list.substring(comma + 1) : "";
     int p = part.length() ? part.toInt() : -1;
     placePins[i] = pinAllowed(p) ? p : -1;
-    if (placePins[i] >= 0) { pinMode(placePins[i], OUTPUT); digitalWrite(placePins[i], LOW); }
+    if (placePins[i] >= 0) { pinMode(placePins[i], OUTPUT); placeWrite(i, placeOn[i] ? 100 : 0); }
   }
 }
 const int N = 3;
@@ -98,12 +128,16 @@ void handle(String cmd) {
   else if (cmd.startsWith("NPC ")) { testMode = false; apply(cmd.substring(4), false); }
   else if (cmd.startsWith("PLACEPINS ")) { setPlacePins(cmd.substring(10)); Serial.println("OK PLACEPINS"); }
   else if (cmd.startsWith("PLACES ")) setPlaces(cmd.substring(7));
+  else if (cmd.startsWith("PLACEPULSE ")) {
+    int i = cmd.substring(11).toInt();
+    if (i >= 0 && i < NP && placePins[i] >= 0) { pulsing[i] = true; pulseStart[i] = millis(); }
+  }
   else if (cmd.startsWith("PINTEST ")) {
     int p = cmd.substring(8).toInt();
     if (!pinAllowed(p)) Serial.println("ERR:pin not allowed");
     else {
-      if (testPin >= 0) digitalWrite(testPin, LOW);
-      pinMode(p, OUTPUT); digitalWrite(p, HIGH);
+      if (testPin >= 0) analogWrite(testPin, 0);
+      pinMode(p, OUTPUT); analogWrite(p, 255);
       testPin = p; testPinUntil = millis() + 2000;
       Serial.print("OK PINTEST "); Serial.println(p);
     }
@@ -126,11 +160,12 @@ void loop() {
     else if (line.length() < 60) line += c;
   }
   if (testPin >= 0 && millis() > testPinUntil) {
-    bool isPlace = false;                       // a pin that is also a place light keeps its place state
-    for (int i = 0; i < NP; i++) if (placePins[i] == testPin) isPlace = true;
-    if (!isPlace) digitalWrite(testPin, LOW);
+    bool isPlace = false;                       // a pin that is also a place light goes back to its place state
+    for (int i = 0; i < NP; i++) if (placePins[i] == testPin) { isPlace = true; placeWrite(i, placeOn[i] ? 100 : 0); }
+    if (!isPlace) analogWrite(testPin, 0);
     testPin = -1;
   }
+  updatePulses();
   if (testMode) {
     unsigned long now = millis();
     if (testStep < 0 || now - stepStart >= STEP_MS[testStep]) {

@@ -296,6 +296,11 @@ Nov 9–15 2026) so work can continue on any machine.
   evidence to her (a challenge or accusation) makes her explain → the believe / police decision (it uses the one
   early accusation).
 
+## Place lights in the opening (2026-12-01)
+- Each place's LED stays lit once that place is searched (`server.update_place_lights`).
+- In the opening, as the narrator names each place, its LED fades in and out once (~1.6 s): item `place_light`
+  → page `Speech.onShow` → `/api/hw/place_pulse` → firmware `PLACEPULSE <0-4>` (place LEDs now always PWM).
+
 ## Running
 - Mac (author's): a LaunchAgent keeps http://localhost:8020 running; restart with `moon_game/start.sh`.
 - Windows: double-click `moon_game/start_windows.bat` (needs Python 3; installs `anthropic` and `pyserial`).

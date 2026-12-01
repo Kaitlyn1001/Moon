@@ -106,5 +106,12 @@
   "reversals": 2,
   "window": 1.2,
   "cooldown": 2.0
+ },
+ "place_leds": {
+  "bakery": 4,
+  "bell_tower": 25,
+  "warehouse": 22,
+  "garden": 26,
+  "theater": 20
  }
 }

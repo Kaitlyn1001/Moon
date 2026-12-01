@@ -1001,6 +1001,11 @@ class Handler(BaseHTTPRequestHandler):
                 return {"ok": npc_light_level(b["bot_id"], b.get("level", 0))}
             dev = device_for_bot(b.get("bot_id"))
             return {"ok": bool(dev) and bridge.level(dev, b.get("level", 0))}
+        if path == "/api/hw/place_pulse":
+            loc = b.get("location")
+            if loc not in PLACE_LIGHT_ORDER:
+                return {"ok": False, "error": "unknown_place"}
+            return {"ok": bridge.send(NPC_LIGHTS, f"PLACEPULSE {PLACE_LIGHT_ORDER.index(loc)}")}
         if path == "/api/hw/raw":
             return {"ok": bridge.send(b.get("device_id"), str(b.get("line", ""))[:60])}
         if path == "/api/hw/flash":

@@ -268,6 +268,7 @@ const Speech = {
       if (this.ttsOk !== false && !this.muted[sp] && !Recorder.active)
         await Promise.race([this.prefetchTts(sp, res.text), new Promise((r) => setTimeout(r, this.VOICE_WAIT_MS))]);
       if (job !== this.job) return "cancelled";
+      if (this.onShow) this.onShow(items[i]);      // the moment the line is shown and spoken
       this.onLine(sp, res.text, res.source);
       await this.say(sp, res.text, job);
       if (job !== this.job) return "cancelled";

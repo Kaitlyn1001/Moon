@@ -104,6 +104,8 @@ Speech.onSpeaker = (s) => { $("#stageAv").classList.toggle("on", !!s); $("#moonL
 const SCENES = ["square_day", "square_night", "bakery", "bell_tower", "warehouse", "garden", "theater", "house_ben", "house_iris", "house_nora"];
 SCENES.forEach((n) => { const i = new Image(); i.src = `/web/img/${n}.jpg`; });
 let sceneNow = null, sceneLayer = 0, morningNow = false;
+// The narrator names a place in the opening: its LED on the table fades in and out once
+Speech.onShow = (it) => { if (it.place_light) api("/api/hw/place_pulse", { location: it.place_light }).catch(() => {}); };
 Speech.onItem = (it) => { if (it.scene === "square_day" && !morningNow) { morningNow = true; setScene(); } };
 function sceneFor() {
   if (!S) return "square_night";
