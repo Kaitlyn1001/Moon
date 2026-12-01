@@ -339,6 +339,19 @@ Nov 9–15 2026) so work can continue on any machine.
   starts (the tab glows), and stays open if the player has started using it. Once per game (`notices.board_tip`).
   Not in the opening: the board is hidden during the full-screen subtitles.
 
+## Author's points (2026-12-02, second batch)
+- **Residents' lights in the opening**: as the narrator names Nora, Ben and Iris, each one's light fades in and stays on
+  (item `npc_light` → `/api/hw/npc_glow` on); after Iris the three fade out together (item `npc_lights_off` on the next
+  line → `npc_glow` all off). Server-side fades (`server.npc_light_fade`, `NPCL`), no new firmware.
+- **Who asks, before knocking**: setting a partner on a door now only walks to it (`door_walk`) and the partner asks
+  "Wait, before we knock: who asks <npc>? You ask both, one each, or shall I ask both?" (`door_ask`, status
+  `door_ask`, `visit.knocked = False`). The answer (voice / typing via `dialogue.visit_choice`, or the three buttons)
+  → `set_visit_choice` → the partner's word ("One each, got it. You go first. I'll knock.", `door_choice_*`) and then
+  the knock (`engine._knock_items`: knock, door, greeting, partner's greeting, "<name> has / We have two quick
+  questions"). Something that isn't an answer → asked once more (`door_ask_again`); the second time it counts as
+  "I'll ask both". Walking away before knocking → no door sound (`door_leave_unknocked`). Nora away / an offended
+  resident are found out at the knock, as before.
+
 ## Running
 - Mac (author's): a LaunchAgent keeps http://localhost:8020 running; restart with `moon_game/start.sh`.
 - Windows: double-click `moon_game/start_windows.bat` (needs Python 3; installs `anthropic` and `pyserial`).
@@ -348,7 +361,7 @@ Nov 9–15 2026) so work can continue on any machine.
   `data/` are not committed.
 
 ## Testing
-- `cd moon_game && python3 -m unittest discover -s tests` (108 tests: rules, roads / two out / pats / tiredness / calls / time pressure, retired cards / doors, acceptance tests A01–A11,
+- `cd moon_game && python3 -m unittest discover -s tests` (109 tests: rules, roads / two out / pats / tiredness / calls / time pressure, retired cards / doors, acceptance tests A01–A11,
   flicker, serial bridge; the 2 serial/flicker tests need a Unix pty and are skipped on Windows).
 - On Windows, scripts should call `http://127.0.0.1:8020` (Python's `localhost` tries IPv6 first: ~2 s per request).
 - Never test in a browser on the author's live server while they might be playing: opening the game page takes

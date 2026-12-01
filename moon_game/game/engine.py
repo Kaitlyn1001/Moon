@@ -576,7 +576,9 @@ class GameEngine:
         for text, who in zip(parts, (None, "nora", "ben", "iris", None)):
             it = {"speaker": "narrator", "kind": "fixed", "text": text, "gap_ms": 400 if who or text == parts[0] else None}
             if who:
-                it["npc_light"] = who          # that resident's light glows once as they are named
+                it["npc_light"] = who          # that resident's light comes on as they are named and stays on
+            elif text == parts[-1]:
+                it["npc_lights_off"] = True    # after all three are named, the three go out together
             items.append({k: v for k, v in it.items() if v is not None})
         items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("map_note")})
         items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("places_intro"), "gap_ms": 1000})
@@ -1280,23 +1282,42 @@ class GameEngine:
             self._save()
             self._emit({"type": "scan_result", **res, "source": source})
             return res
-        # The partner standing at this place goes to the door with the player: three people talk
+        # The partner standing at this place walks to the door with the player and, before knocking, asks who asks
+        # (author, 2026-12-02). The knock itself comes with the answer (set_visit_choice → _knock_items).
         bname = C.bot_name(bot_id, "en")
-        items = [{"speaker": "narrator", "kind": "fixed", "text": self.L("knock_go", bot=bname, door=C.loc_name(door, "en"))},
+        st["visit"] = {"id": uuid.uuid4().hex[:8], "npc": npc, "bot_id": bot_id, "door": door,
+                       "questions_left": C.QUESTIONS_PER_VISIT, "asked": 0, "knocked": False, "choice": None,
+                       "asks_before": 0, "earlier_visits": st.setdefault("visits_count", {}).get(npc, 0)}
+        st["active"] = bot_id                    # going to a door with a partner means the player is with it
+        items = [{"speaker": "narrator", "kind": "fixed", "text": self.L("door_walk", bot=bname, door=C.loc_name(door, "en"))},
+                 {"speaker": bot_id, "kind": "fixed", "text": self.L("door_ask", npc=info["en"])}]
+        self._log("door_ask", bot=bot_id, npc=npc, source=source)
+        self._save()
+        res = {"ok": True, "status": "door_ask", "bot_id": bot_id, "npc": npc, "location": door,
+               "message": items[-1]["text"], "script": {"id": sid, "purpose": "door_ask", "items": items}}
+        self._emit({"type": "scan_result", **res, "source": source})
+        self._emit({"type": "state"})
+        return res
+
+    def _knock_items(self, v):
+        """The knock, once the player has said who asks: the partner's word, the knock, and what happens at the door.
+        Returns (items, status); the visit ends here if nobody answers or the resident shuts the door."""
+        st = self.state
+        npc, bot_id = v["npc"], v["bot_id"]
+        info = C.NPCS[npc]
+        items = [{"speaker": bot_id, "kind": "fixed", "text": self.L(f"door_choice_{v['choice']}")},
                  {"speaker": "narrator", "kind": "sfx", "sfx": "knock", "text": ""}]
+        v["knocked"] = True
         if npc == "nora" and not self.nora_home():
             st["visit"] = None
             st["nora"]["note_seen"] = True
-            st["last_knock"] = {"bot": bot_id, "door": door, "t": _now(), "seq": st["move_seq"]}
+            st["last_knock"] = {"bot": bot_id, "door": v.get("door"), "t": _now(), "seq": st["move_seq"]}
             items.append({"speaker": "narrator", "kind": "fixed", "text": self.L("knock_away_nora")})
             # The partner beside the player says what now (playtest: the visit just stopped there)
             items.append({"speaker": bot_id, "kind": "fixed", "text": self.L(f"nora_away_{bot_id}")})
             status = "knock_no_answer"
         else:
             visits = st.setdefault("visits_count", {})
-            st["visit"] = {"id": uuid.uuid4().hex[:8], "npc": npc, "bot_id": bot_id,
-                           "questions_left": C.QUESTIONS_PER_VISIT, "asked": 0,
-                           "earlier_visits": visits.get(npc, 0)}
             visits[npc] = visits.get(npc, 0) + 1
             # Order at the door: the resident opens and greets → the partner answers and says why
             # the team is here → the narrator says how many questions the player has.
@@ -1306,14 +1327,8 @@ class GameEngine:
                 # Wrongly accused: they open, see who it is, and shut the door without a word
                 st["visit"] = None
                 items.append({"speaker": "narrator", "kind": "fixed", "text": self.L("offended_door", npc=info["en"])})
-                st["active"] = bot_id
-                self._log("knock_offended", bot=bot_id, npc=npc, source=source)
-                self._save()
-                res = {"ok": True, "status": "knock_no_answer", "bot_id": bot_id, "npc": npc, "location": door,
-                       "message": items[-1]["text"], "script": {"id": sid, "purpose": "knock", "items": items}}
-                self._emit({"type": "scan_result", **res, "source": source})
-                self._emit({"type": "state"})
-                return res
+                self._log("knock_offended", bot=bot_id, npc=npc)
+                return items, "knock_no_answer"
             if npc == "nora" and st["nora"]["confessed"]:
                 greet_key = "greet_nora_after"
             else:
@@ -1321,27 +1336,16 @@ class GameEngine:
             items.append({"speaker": npc, "kind": "fixed", "text": self.L(greet_key)})
             # The partner answers the greeting, then tells the resident the player has two questions
             items.append({"speaker": bot_id, "kind": "llm", "mode": "visit_greet"})
-            who = f"{st['player_name']} has" if st.get("player_name") else "We have"
+            who = f"{st['player_name']} has" if st.get("player_name") and v["choice"] == "player" else "We have"
             items.append({"speaker": bot_id, "kind": "fixed",
-                          "text": self.L("visit_invite_again" if st["visit"]["earlier_visits"] else "visit_invite",
+                          "text": self.L("visit_invite_again" if v["earlier_visits"] else "visit_invite",
                                          who=who, npc=info["en"])})
-            # Then, to the player: who asks? (author, 2026-11-24: players sometimes don't know what to ask)
-            st["visit"]["choice"] = None
-            items.append({"speaker": bot_id, "kind": "fixed",
-                          "text": self.L("visit_choice", name=st.get("player_name") or "Partner")})
             status = "knock_open"
-        st["active"] = bot_id                    # knocking with a partner means the player is with it
         trip = st["trips"].get(bot_id)
         if trip and not trip.get("returned"):
             trip.setdefault("doors", []).append({"npc": npc, "status": "away" if status == "knock_no_answer" else "opened"})
-        self._log("knock", bot=bot_id, npc=npc, status=status, source=source)
-        self._save()
-        res = {"ok": True, "status": status, "bot_id": bot_id, "npc": npc, "location": door,
-               "message": [i["text"] for i in items if i.get("text")][-1],
-               "script": {"id": sid, "purpose": "knock", "items": items}}
-        self._emit({"type": "scan_result", **res, "source": source})
-        self._emit({"type": "state"})
-        return res
+        self._log("knock", bot=bot_id, npc=npc, status=status, choice=v["choice"])
+        return items, status
 
     def npc_persona(self):
         """Which knowledge block the open resident may use (Nora's changes after she confesses)."""
@@ -1482,6 +1486,13 @@ class GameEngine:
             v["choice"] = choice
             sid = self._new_script_id()
             self._log("visit_choice", choice=choice)
+            if not v.get("knocked", True):
+                # The answer to "who asks?" before the door: now the partner knocks
+                items, status = self._knock_items(v)
+                self._save()
+                self._emit({"type": "state"})
+                return {"ok": True, "choice": choice, "status": status, "npc": v["npc"], "bot_id": v["bot_id"],
+                        "script": {"id": sid, "purpose": "visit_choice", "items": items}}
             self._save()
             self._emit({"type": "state"})
             items = [{"speaker": v["bot_id"], "kind": "fixed", "text": self.L(f"visit_choice_{choice}")}]
@@ -1498,6 +1509,21 @@ class GameEngine:
                           "text": self.L("confessed_go_back", bot=C.bot_name(v["bot_id"], "en"))})
         return items
 
+    def door_not_a_choice(self):
+        """Before knocking the player said something that isn't who asks: the partner asks once more; the second time
+        the player simply asks both (asking straight away counts as "I'll ask both")."""
+        with self.lock:
+            v = self.state.get("visit")
+            if not v or v.get("knocked", True):
+                return {"ok": False}
+            v["asks_before"] = v.get("asks_before", 0) + 1
+            if v["asks_before"] >= 2:
+                return self.set_visit_choice("player")
+            sid = self._new_script_id()
+            self._save()
+            return {"ok": True, "script": {"id": sid, "purpose": "door_ask", "items": [
+                {"speaker": v["bot_id"], "kind": "fixed", "text": self.L("door_ask_again", npc=C.NPCS[v["npc"]]["en"])}]}}
+
     def leave_visit(self):
         with self.lock:
             v = self.state.get("visit")
@@ -1505,6 +1531,13 @@ class GameEngine:
                 return {"ok": False}
             self.state["visit"] = None
             sid = self._new_script_id()
+            if not v.get("knocked", True):
+                # Walked away before knocking: no door to close
+                items = [{"speaker": v["bot_id"], "kind": "fixed", "text": self.L("door_leave_unknocked")}]
+                self._log("visit_left", npc=v["npc"], knocked=False)
+                self._save()
+                self._emit({"type": "state"})
+                return {"ok": True, "script": {"id": sid, "purpose": "npc", "items": items}}
             items = self._close_visit_items(v)
             self._log("visit_left", npc=v["npc"])
             self._save()

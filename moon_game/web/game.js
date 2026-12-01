@@ -112,7 +112,8 @@ Speech.onShow = (it) => {
   if (it.open_board && openBoard) { closeClues(); openBoard(true); boardByTip = true; boardTouched = false; }
   else if (boardByTip && !boardTouched) { closeTipBoard(); $("#drawerTab").classList.add("ping"); }
   if (it.place_light) api("/api/hw/place_pulse", { location: it.place_light }).catch(() => {});
-  if (it.npc_light) api("/api/hw/npc_pulse", { npc: it.npc_light }).catch(() => {});
+  if (it.npc_light) api("/api/hw/npc_glow", { npc: it.npc_light, on: true }).catch(() => {});   // on, and stays on
+  if (it.npc_lights_off) api("/api/hw/npc_glow", { npc: "all", on: false }).catch(() => {});
 };
 Speech.onItem = (it) => { if (it.scene === "square_day" && !morningNow) { morningNow = true; setScene(); } };
 function sceneFor() {
@@ -206,7 +207,8 @@ function render() {
   // An open door: questions go to the resident, two per visit
   const v = S.visit;
   $("#visitBanner").classList.toggle("hidden", !v);
-  if (v) $("#visitText").innerHTML = `<b>At ${esc(v.npc_name)}'s door with ${esc(speakerName(v.bot_id))}.</b> Ask ${esc(v.npc_name)} below — ${v.questions_left} question${v.questions_left === 1 ? "" : "s"} left. Stuck? Ask ${esc(speakerName(v.bot_id))} to ask one ("you ask ${esc(v.npc_name)}"), or start with a partner's name to talk to them instead.`;
+  if (v && v.knocked === false) $("#visitText").innerHTML = `<b>At ${esc(v.npc_name)}'s door with ${esc(speakerName(v.bot_id))}.</b> Before knocking: who asks ${esc(v.npc_name)}? Say it, or pick below.`;
+  else if (v) $("#visitText").innerHTML = `<b>At ${esc(v.npc_name)}'s door with ${esc(speakerName(v.bot_id))}.</b> Ask ${esc(v.npc_name)} below — ${v.questions_left} question${v.questions_left === 1 ? "" : "s"} left. Stuck? Ask ${esc(speakerName(v.bot_id))} to ask one ("you ask ${esc(v.npc_name)}"), or start with a partner's name to talk to them instead.`;
   $("#visitChoice").classList.toggle("hidden", !(v && !v.choice && !runningScript));
   $("#askTarget").classList.toggle("hidden", !!v);
   $("#txt").placeholder = v ? `Hold Space to ask ${v.npc_name}, or type here…` : "Hold Space to talk, or type a question here…";
@@ -604,7 +606,7 @@ function onScanResult(ev) {
   if (!isController) { refresh(); return; }   // another window plays the reports
   if (ev.status === "moved" || ev.status === "returned") { refresh(); playMove(ev); return; }
   if (ev.status === "needs_confirm") { refresh(); return; }
-  if (ev.status === "knock_open" || ev.status === "knock_no_answer") { refresh(); playScript(ev.script).then(refresh); return; }
+  if (ev.status === "door_ask" || ev.status === "knock_open" || ev.status === "knock_no_answer") { refresh(); playScript(ev.script).then(refresh); return; }
   // opening placement practice: the Detective's lines; once he is back, the rest of the opening
   if (ev.status === "practice" || ev.status === "practice_hint") { refresh(); playScript(ev.script).then(refresh); return; }
   if (ev.status === "practice_finished") { finishIntro(ev.script); return; }

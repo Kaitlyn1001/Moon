@@ -55,12 +55,15 @@ def start(eng):
         eng.report_done(r["script"]["move"])
 
 
-def tap(eng, dev, card, done=True):
-    """Place a reader on a card, then lift it (like a person tapping a card)."""
+def tap(eng, dev, card, done=True, choice="player"):
+    """Place a reader on a card, then lift it (like a person tapping a card). At a door the partner first asks who
+    asks; the helper answers with `choice` and returns the knock (choice=None: stop at the question)."""
     r = eng.scan(dev, UIDS[card])
     eng.tag_removed(dev)
     if done and r.get("status") in ("moved", "returned"):
         eng.report_done(r["seq"])
+    if r.get("status") == "door_ask" and choice:
+        r = {**eng.set_visit_choice(choice), "asked_first": r}
     return r
 
 
@@ -586,6 +589,9 @@ class RulesTest(unittest.TestCase):
                 self.assertEqual(r["status"], "knock_wrong_place")
                 tap(self.e, "esp32-1", place)
                 r = self.e.scan("esp32-1", UIDS[door])
+                self.assertEqual(r["status"], "door_ask")                       # who asks? before knocking
+                self.assertEqual(self.e.scan("esp32-1", UIDS[door])["status"], "duplicate")   # no double ask
+                r = self.e.set_visit_choice("player")
                 self.assertIn(r["status"], ("knock_open", "knock_no_answer"))
                 self.assertEqual(self.st()["bots"]["bot_1"]["location"], place)   # knocking is not a move
                 self.assertEqual(self.e.scan("esp32-1", UIDS[door])["status"], "duplicate")   # no double knock
@@ -906,19 +912,30 @@ class RulesTest(unittest.TestCase):
         self.assertIsNone(self.st()["visit"])
         self.assertEqual(self.st()["move_seq"], 0)
 
-    def test_knock_then_the_partner_asks_who_asks(self):
+    def test_the_partner_asks_who_asks_before_knocking(self):
+        """Author, 2026-12-02: at the door the partner first asks who asks, then knocks."""
         tap(self.e, "esp32-1", "bakery")
         r = self.e.scan("esp32-1", UIDS["door_ben"])        # set down on the door and left there
+        self.assertEqual(r["status"], "door_ask")
+        self.assertIn("The Detective walks with you", r["script"]["items"][0]["text"])
+        self.assertEqual(r["script"]["items"][1], {"speaker": "bot_1", "kind": "fixed",
+                                                   "text": C.NPC_LINES["en"]["door_ask"].format(npc="Ben")})
+        self.assertNotIn("sfx", [i["kind"] for i in r["script"]["items"]])      # nobody has knocked yet
+        self.assertFalse(self.st()["visit"]["knocked"])
+        r = self.e.door_not_a_choice()                       # "what?": asked once more
+        self.assertEqual(r["script"]["items"][0]["text"], C.NPC_LINES["en"]["door_ask_again"].format(npc="Ben"))
+        r = self.e.set_visit_choice("player")
         self.assertEqual(r["status"], "knock_open")
-        self.assertIn("The Detective goes with you", r["script"]["items"][0]["text"])
-        order = [(i["speaker"], i.get("mode")) for i in r["script"]["items"] if i["kind"] != "sfx"]
-        # Ben greets, the partner answers, tells Ben about the two questions, then asks the player how
-        self.assertEqual(order[1:], [("ben", None), ("bot_1", "visit_greet"), ("bot_1", None), ("bot_1", None)])
-        self.assertEqual(r["script"]["items"][-2]["text"], "Tester has two quick questions for you, Ben.")
-        self.assertEqual(r["script"]["items"][-1]["text"], C.NPC_LINES["en"]["visit_choice"].format(name="Tester"))
-        self.assertIsNone(self.st()["visit"]["choice"])
-        r = ask_npc(self.e, "Did you complain about the festival?")   # asking straight away = asking yourself
+        items = r["script"]["items"]
+        self.assertEqual(items[0]["text"], C.NPC_LINES["en"]["door_choice_player"])    # "I'll knock."
+        self.assertEqual([i.get("sfx") for i in items if i["kind"] == "sfx"], ["knock", "door_open"])
+        order = [(i["speaker"], i.get("mode")) for i in items if i["kind"] != "sfx"]
+        # then Ben greets, the partner answers and tells Ben about the two questions
+        self.assertEqual(order[1:], [("ben", None), ("bot_1", "visit_greet"), ("bot_1", None)])
+        self.assertEqual(items[-1]["text"], "Tester has two quick questions for you, Ben.")
+        self.assertTrue(self.st()["visit"]["knocked"])
         self.assertEqual(self.st()["visit"]["choice"], "player")
+        r = ask_npc(self.e, "Did you complain about the festival?")
         self.assertEqual(r["script"]["items"][-1]["mode"], "visit_aside")
         r = ask_npc(self.e, "What happened to your cart?")
         self.assertIsNone(self.st()["visit"])                       # door closes after two questions
@@ -933,17 +950,26 @@ class RulesTest(unittest.TestCase):
         self.assertEqual(D.visit_choice("I'll ask"), "player")
         self.assertIsNone(D.visit_choice("Where were you last night?"))
         tap(self.e, "esp32-1", "bakery")
-        tap(self.e, "esp32-1", "door_ben")
+        tap(self.e, "esp32-1", "door_ben", choice=None)
         r = self.e.set_visit_choice("each")
-        self.assertEqual(r["script"]["items"][0]["text"], C.NPC_LINES["en"]["visit_choice_each"])
+        self.assertEqual(r["script"]["items"][0]["text"], C.NPC_LINES["en"]["door_choice_each"])
+        self.assertIn("We have two quick questions", r["script"]["items"][-1]["text"])
         r = ask_npc(self.e, "Who borrowed your cart?")
         self.assertNotIn("visit_aside", [i.get("mode") for i in r["script"]["items"]])   # the partner asks next
         r = self.e.npc_answer(["last_night"], "", partner_question="Ben, where did you go afterwards?")
         self.assertIsNone(self.st()["visit"])
         self.e.leave_visit()
-        tap(self.e, "esp32-1", "door_ben")
+        tap(self.e, "esp32-1", "door_ben", choice=None)
         self.e.set_visit_choice("partner")
         self.assertEqual(self.st()["visit"]["choice"], "partner")
+
+    def test_walking_away_before_knocking(self):
+        tap(self.e, "esp32-1", "bakery")
+        tap(self.e, "esp32-1", "door_ben", choice=None)
+        r = self.e.leave_visit()
+        self.assertEqual([i["kind"] for i in r["script"]["items"]], ["fixed"])          # no door closes
+        self.assertIsNone(self.st()["visit"])
+        self.assertEqual(self.e.state.get("visits_count", {}).get("ben", 0), 0)       # never knocked
     def test_no_double_knock_while_door_is_open(self):
         tap(self.e, "esp32-1", "bakery")
         self.assertEqual(tap(self.e, "esp32-1", "door_ben")["status"], "knock_open")

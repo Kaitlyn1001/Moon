@@ -409,6 +409,14 @@ NPC_LINES = {
     "en": {
         "knock_away_nora": "No one answers. A note is pinned to the door: \"Gone out of town this morning to fetch supplies. Back later. — Nora\"",
         "knock_go": "{bot} goes with you and knocks on {door}.",
+        # Before knocking, the partner asks who asks (author, 2026-12-02)
+        "door_walk": "{bot} walks with you to {door}.",
+        "door_ask": "Wait, before we knock: who asks {npc}? You ask both, one each, or shall I ask both?",
+        "door_ask_again": "Sorry, before I knock: will you ask {npc} both questions, one each, or shall I ask both?",
+        "door_choice_player": "Sure, they're both yours. I'll knock.",
+        "door_choice_each": "One each, got it. You go first. I'll knock.",
+        "door_choice_partner": "No problem, leave it to me. I'll knock.",
+        "door_leave_unknocked": "Alright, let's leave them be for now.",
         "knock_answer": "{npc} opens the door.",
         "knock_wrong_place": "To knock on {door}, a partner has to be standing at the {loc} first.",
         "visit_open": "You can ask {npc} {n} questions.",

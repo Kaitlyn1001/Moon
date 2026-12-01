@@ -223,6 +223,15 @@ def npc_light_level(npc, level):
     return bridge.send(NPC_LIGHTS, f"NPCL {npc.upper()} {int(max(0, min(100, level)))}")
 
 
+def npc_light_fade(npc, start, end, seconds=0.6):
+    """Fade a resident's light (or ALL) from one level to another."""
+    n = max(1, int(seconds / 0.05))
+    for i in range(1, n + 1):
+        if not npc_light_level(npc, start + (end - start) * i / n):
+            return
+        time.sleep(0.05)
+
+
 def npc_light_pulse(npc):
     """The resident's light fades in and out once (~1.6 s), as the opening names them (author, 2026-12-01)."""
     steps = [i * 100 // 12 for i in range(13)] + [100] * 6 + [100 - i * 100 // 14 for i in range(1, 15)]
@@ -472,6 +481,10 @@ def ask_at_door(text):
         if choice:
             e.add_line("player", text, kind="player")
             return e.set_visit_choice(choice)
+        if not e.state["visit"].get("knocked", True):
+            # Not knocked yet and that wasn't an answer: the partner asks once more (then the player asks both)
+            e.add_line("player", text, kind="player")
+            return e.door_not_a_choice()
     if D.delegates_question(text):
         return partner_asks(text)
     named = D.addressed_partner_at_start(text)
@@ -857,7 +870,7 @@ class Handler(BaseHTTPRequestHandler):
             return e.set_visit_choice(b.get("choice"))
         if path == "/api/visit/partner_ask":
             # The partner's turn at the door (the player chose "one each" or "you ask both")
-            if not e.state.get("visit"):
+            if not e.state.get("visit") or not e.state["visit"].get("knocked", True):
                 return {"ok": False}
             return partner_asks("", recorded=True)
         if path == "/api/visit/leave":
@@ -1013,6 +1026,14 @@ class Handler(BaseHTTPRequestHandler):
                 return {"ok": npc_light_level(b["bot_id"], b.get("level", 0))}
             dev = device_for_bot(b.get("bot_id"))
             return {"ok": bool(dev) and bridge.level(dev, b.get("level", 0))}
+        if path == "/api/hw/npc_glow":
+            # The opening: a resident's light fades in and stays on as they are named; "all" off fades all three out
+            who = b.get("npc")
+            if who != "all" and who not in C.NPCS:
+                return {"ok": False, "error": "unknown_npc"}
+            on = bool(b.get("on"))
+            threading.Thread(target=npc_light_fade, args=(who, 0 if on else 100, 100 if on else 0), daemon=True).start()
+            return {"ok": True}
         if path == "/api/hw/npc_pulse":
             if b.get("npc") not in C.NPCS:
                 return {"ok": False, "error": "unknown_npc"}
