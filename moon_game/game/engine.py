@@ -543,7 +543,12 @@ class GameEngine:
         """The opening after the placement practice: first clue, residents, map note, rules, kickoff."""
         e0 = C.evidence_public("E0", self.lang)
         items = [{"speaker": "narrator", "kind": "fixed", "text": self.N("e0_intro", title=e0["title"], text=e0["text"])}]
-        items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("people")})
+        parts = C.NARRATION["en"]["people_parts"]
+        for text, who in zip(parts, (None, "nora", "ben", "iris", None)):
+            it = {"speaker": "narrator", "kind": "fixed", "text": text, "gap_ms": 400 if who or text == parts[0] else None}
+            if who:
+                it["npc_light"] = who          # that resident's light glows once as they are named
+            items.append({k: v for k, v in it.items() if v is not None})
         items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("map_note")})
         items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("places_intro"), "gap_ms": 1000})
         for loc in ("bakery", "bell_tower", "warehouse", "garden", "theater"):

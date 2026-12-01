@@ -58,8 +58,8 @@ engine = GameEngine(DATA)
 BOT_CONFIG_PATH = os.path.join(DATA, "bot_config.json")
 DEFAULT_VOICES = {   # ElevenLabs premade voices; change them on the bot page
     "bot_1": "onwK4e9ZLuTAKqWW03F9",   # Daniel — calm
-    "bot_2": "XB0fDUnXU5powFXDhCwa",   # Charlotte — lively
-    "bot_3": "N2lVS1w4EtoT3dr4eOWO",   # Callum — theatrical
+    "bot_2": "TgnhEILA8UwUqIMi20rp",   # the Reporter (author's pick, 2026-12-01)
+    "bot_3": "UgBBYS2sOqTuMpoF3BR0",   # the Magician (author's pick, 2026-12-01)
     "narrator": "JBFqnCBsd6RMkjVDRZzb",  # George — host
     # Residents (ElevenLabs premade voices; change them in the Bot console)
     "ben": "TxGEqnHWrfWFTfGW5XK5",       # Josh — younger, defensive
@@ -221,6 +221,16 @@ def npc_board_connected():
 
 def npc_light_level(npc, level):
     return bridge.send(NPC_LIGHTS, f"NPCL {npc.upper()} {int(max(0, min(100, level)))}")
+
+
+def npc_light_pulse(npc):
+    """The resident's light fades in and out once (~1.6 s), as the opening names them (author, 2026-12-01)."""
+    steps = [i * 100 // 12 for i in range(13)] + [100] * 6 + [100 - i * 100 // 14 for i in range(1, 15)]
+    for lvl in steps:
+        if not npc_light_level(npc, lvl):
+            return
+        time.sleep(0.05)
+    npc_light_level(npc, 0)
 
 
 def ring_idle_all():
@@ -1001,6 +1011,11 @@ class Handler(BaseHTTPRequestHandler):
                 return {"ok": npc_light_level(b["bot_id"], b.get("level", 0))}
             dev = device_for_bot(b.get("bot_id"))
             return {"ok": bool(dev) and bridge.level(dev, b.get("level", 0))}
+        if path == "/api/hw/npc_pulse":
+            if b.get("npc") not in C.NPCS:
+                return {"ok": False, "error": "unknown_npc"}
+            threading.Thread(target=npc_light_pulse, args=(b["npc"],), daemon=True).start()
+            return {"ok": True}
         if path == "/api/hw/place_pulse":
             loc = b.get("location")
             if loc not in PLACE_LIGHT_ORDER:

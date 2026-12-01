@@ -484,6 +484,12 @@ NARRATION = {
         "practice_wrong_place": "That's the {loc}. Set me down at the {place}, please.",
         "practice_wrong_back": "Now set me back on the Town Square, please.",
         "e0_intro": "Here is what we already know from the square: {title}. {text}",
+        # The same, one resident per line, so each resident's light on the table glows as they are named (2026-12-01)
+        "people_parts": ["Three residents are part of this case.",
+                         "Nora the gardener, who lives by the Garden.",
+                         "Ben the baker, who owns a big blue cart and grumbled that the festival blocks his shop door.",
+                         "And Iris, who runs the theater, which has a golden moon of its own.",
+                         "When a partner is at one of their places, set the partner down at that resident's door to knock. You can ask two questions per visit."],
         "people": "Three residents are part of this case: Nora the gardener, who lives by the Garden; Ben the baker, who owns a big blue cart and grumbled that the festival blocks his shop door; and Iris, who runs the theater, which has a golden moon of its own. When a partner is at one of their places, set the partner down at that resident's door to knock. You can ask two questions per visit.",
         "first_question": "Five places lie around the square: the Bakery, the Bell Tower, the Repair Shop, the Garden and the Theater. To start, set that partner down at the place you picked.",
         "submit_hint": "Whenever you're sure, you can give your conclusion with Submit conclusion. You don't have to search every place.",

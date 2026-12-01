@@ -869,6 +869,7 @@ class RulesTest(unittest.TestCase):
 
     def test_no_card_talk_in_narration(self):
         for k, v in C.NARRATION["en"].items():
+            v = " ".join(v) if isinstance(v, list) else v
             self.assertNotIn("scan", v.lower(), k)
             self.assertNotIn(" card", v.lower(), k)
 
