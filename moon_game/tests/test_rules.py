@@ -1242,6 +1242,27 @@ class RulesTest(unittest.TestCase):
         self.assertIn("case_truth_revealed", D.build_context(self.e, "bot_1", "reveal_reaction"))
         self.assertNotIn("case_truth_revealed", D.build_context(self.e, "bot_1", "answer"))
 
+    def test_clue_cards_and_timeline(self):
+        """The case-file board (2026-12-01): seven cards; pictures shown big when a clue is found; the bakery
+        picture only after Ben's account; card positions on the 8:00-9:00 timeline are kept, never checked."""
+        self.assertEqual(C.CARD_IDS_ALL, ["E0", "E1", "E3", "E3L", "E4", "E5", "E6"])
+        self.assertEqual(C.cards_with_pictures("E1", 1), [])
+        self.assertEqual(C.cards_with_pictures("E1", 2), ["E1"])
+        r = tap(self.e, "esp32-1", "warehouse")
+        shown = [i.get("show_cards") for i in r["script"]["items"] if i.get("show_cards")]
+        self.assertEqual(shown, [["E3", "E3L"]])                   # the lantern, then the light at 20:40
+        cards = {c["id"]: c for c in self.st()["cards"]}
+        self.assertIn("20:40", cards["E3L"]["text"])
+        self.assertNotIn("20:40", cards["E3"]["text"])
+        for c in C.clue_cards("E5", "en", 1) + C.clue_cards("E0") + C.clue_cards("E3"):
+            self.assertTrue(os.path.exists(os.path.join(os.path.dirname(__file__), "..", "web", "clues", c["img"])), c["img"])
+        self.assertTrue(self.e.place_card("E3L", 4)["ok"])           # 8:40
+        self.assertEqual(self.st()["timeline"], {"E3L": 4})
+        self.assertFalse(self.e.place_card("E6", 2)["ok"])          # not found yet
+        self.assertFalse(self.e.place_card("E3", 9)["ok"])          # no such mark
+        self.e.place_card("E3L", None)                              # back into the tray
+        self.assertEqual(self.st()["timeline"], {})
+
     def test_belief_parsing(self):
         for t in ("I believe her", "I trust her, she only wanted to fix it", "let her go"):
             self.assertIs(D.parse_belief(t), True, t)

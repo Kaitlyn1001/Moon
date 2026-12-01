@@ -106,6 +106,7 @@ SCENES.forEach((n) => { const i = new Image(); i.src = `/web/img/${n}.jpg`; });
 let sceneNow = null, sceneLayer = 0, morningNow = false;
 // The narrator names a place in the opening: its LED on the table fades in and out once
 Speech.onShow = (it) => {
+  if (it.show_cards && it.show_cards.length) showClues(it.show_cards);     // a clue was found: its picture, big
   if (it.place_light) api("/api/hw/place_pulse", { location: it.place_light }).catch(() => {});
   if (it.npc_light) api("/api/hw/npc_pulse", { npc: it.npc_light }).catch(() => {});
 };
@@ -328,16 +329,121 @@ function huddleNotes(id) {
   }).join("");
 }
 
+// ------------------------------------------------------------------ case file board (author's design, 2026-12-01)
+// The found clues as cards; drag one onto the 8:00–9:00 timeline (it snaps to the nearest ten minutes) or back
+// into the tray. Only a thinking aid: where cards sit is saved with the game but never checked.
+const cardImg = (c) => c.img ? `/web/clues/${c.img}` : null;
+const cardById = (id) => (S && S.cards || []).find((c) => c.id === id);
+const SLOT_X = (i) => 4 + i * (92 / 6);          // % of the timeline's width (matches the CSS line: 4% to 96%)
+let freshCards = new Set();
+
+function cardHtml(c) {
+  const src = cardImg(c);
+  const pic = !src ? "" : c.cutout
+    ? `<img class="ci cut ${c.id === "E5" ? "wide" : ""}" src="${src}" alt="">`
+    : `<img class="ci photo" src="${src}" alt="">`;
+  return `<div class="ccard ${freshCards.has(c.id) ? "fresh" : ""}" data-card="${c.id}">
+    <div class="ct">${esc(c.title)}</div><div class="cs">${esc(c.teaser)}</div>${pic}</div>`;
+}
+
+function renderBoard() {
+  if (!K || !S) return;
+  const slots = K.timeline_slots || [];
+  if (!$("#tlLine").children.length) {
+    $("#tlLine").innerHTML = slots.map((t, i) => `<div class="tlTick" style="left:${SLOT_X(i)}%"><span>${t}</span></div>`).join("");
+  }
+  const cards = S.cards || [];
+  const tl = S.timeline || {};
+  $("#caseCount").textContent = `${cards.length} of ${(K.card_ids || []).length} clues`;
+  const inTray = cards.filter((c) => tl[c.id] === undefined);
+  const empties = Math.max(0, (K.card_ids || []).length - inTray.length - Object.keys(tl).filter((k) => cardById(k)).length);
+  $("#tray").innerHTML = inTray.map(cardHtml).join("") + '<div class="ccard empty"></div>'.repeat(empties);
+  // cards on the timeline: centred under their mark; several on one mark stack downwards
+  const bySlot = {};
+  $("#tlZone").innerHTML = cards.filter((c) => tl[c.id] !== undefined).map((c) => {
+    const s = tl[c.id], n = (bySlot[s] = (bySlot[s] || 0) + 1) - 1;
+    return cardHtml(c).replace('class="ccard', `style="left:calc(${SLOT_X(s)}% - var(--cw) / 2 + ${n * 14}px);top:calc(${n} * 58 * var(--u));z-index:${n + 1}" class="ccard`);
+  }).join("");
+  $$("#drawer .ccard[data-card]").forEach(makeDraggable);
+}
+
+function makeDraggable(el) {
+  el.onpointerdown = (e) => {
+    if (e.button !== 0) return;
+    const id = el.dataset.card, start = { x: e.clientX, y: e.clientY };
+    let ghost = null;
+    const rect = el.getBoundingClientRect();
+    const move = (ev) => {
+      if (!ghost && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 6) return;
+      if (!ghost) {
+        ghost = el.cloneNode(true);
+        ghost.classList.add("dragging");
+        ghost.style.setProperty("--drag-w", rect.width + "px");
+        $("#drawer").appendChild(ghost);
+        el.classList.add("ghost");
+      }
+      ghost.style.left = ev.clientX - rect.width / 2 + "px";
+      ghost.style.top = ev.clientY - rect.height / 3 + "px";
+      const z = $(".board .tl").getBoundingClientRect(), t = $("#tray").getBoundingClientRect();
+      $("#tlZone").classList.toggle("over", ev.clientY >= z.top && ev.clientY <= z.bottom);
+      $("#tray").classList.toggle("over", ev.clientY >= t.top - 10 && ev.clientY <= t.bottom);
+    };
+    const up = async (ev) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      $("#tlZone").classList.remove("over"); $("#tray").classList.remove("over");
+      if (!ghost) { showClues([id], true); return; }          // a click: look at the card
+      ghost.remove(); el.classList.remove("ghost");
+      const z = $(".board .tl").getBoundingClientRect(), t = $("#tray").getBoundingClientRect();
+      let slot;
+      if (ev.clientY >= z.top && ev.clientY <= z.bottom) {
+        const pct = ((ev.clientX - z.left) / z.width) * 100;
+        slot = Math.max(0, Math.min(6, Math.round((pct - 4) / (92 / 6))));
+      } else if (ev.clientY >= t.top - 10 && ev.clientY <= t.bottom) slot = null;
+      else return;                                           // dropped elsewhere: stays where it was
+      S.timeline = { ...(S.timeline || {}) };
+      if (slot === null) delete S.timeline[id]; else S.timeline[id] = slot;
+      renderBoard();
+      const r = await api("/api/timeline/place", { card: id, slot });
+      if (!r.ok) refresh();
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+}
+
+// ------------------------------------------------------------------ a clue shown big
+// When a clue is found its picture(s) appear in the middle and stay until the player clicks (next picture / close)
+// or starts talking. Clicking a card on the board shows it the same way, with its full text.
+let cluePages = [], clueDetail = false;
+async function showClues(ids, detail = false) {
+  if (!ids || !ids.length) return;
+  if (ids.some((id) => !cardById(id))) await refresh();
+  cluePages = ids.map(cardById).filter(Boolean).filter((c) => detail || c.img);
+  clueDetail = detail;
+  if (!cluePages.length) return;
+  showCluePage();
+}
+function showCluePage() {
+  const c = cluePages[0];
+  const src = cardImg(c);
+  $("#cvPanel").classList.toggle("noPic", !src);
+  if (src) { $("#cvImg").src = src; $("#cvImg").classList.toggle("cut", !!c.cutout); }
+  $("#cvText").classList.toggle("hidden", !clueDetail);
+  if (clueDetail) $("#cvText").innerHTML = `<h3>${esc(c.title)}</h3><div>${esc(c.text)}</div>${huddleNotes(c.evidence)}`;
+  $("#cvHint").textContent = cluePages.length > 1 ? "Click for the next picture" : "Click to close";
+  $("#clueView").classList.remove("hidden");
+}
+function closeClues() { cluePages = []; $("#clueView").classList.add("hidden"); }
+function nextClue() { cluePages.shift(); if (cluePages.length) showCluePage(); else closeClues(); }
+
 function renderEvidence() {
   const got = new Map(S.unlocked.map((e) => [e.id, e]));
-  $("#caseCount").textContent = `${got.size} of ${K.evidence_ids.length} clues`;
-  $("#evidence").innerHTML = K.evidence_ids.map((id) => {
-    const e = got.get(id);
-    if (!e) return `<div class="clue locked"><div class="top"><span class="title">Not investigated yet</span><span class="place">${esc(placeName(K.evidence_places[id]))}</span></div></div>`;
-    const by = e.found_by ? `Found by ${esc(e.found_by_name)} · trip ${e.move}` : "Known from the start";
-    return `<div class="clue ${lastUnlocked.size && !lastUnlocked.has(id) ? "fresh" : ""}"><div class="top"><span class="title">${esc(e.title)}</span><span class="place">${esc(e.location_name)}</span></div>
-      <div class="text">${esc(e.text)}</div><div class="by">${by}</div>${huddleNotes(id)}</div>`;
-  }).join("");
+  const before = new Set((renderEvidence.cards || []));
+  const now = (S.cards || []).map((c) => c.id);
+  freshCards = new Set(before.size ? now.filter((id) => !before.has(id)) : []);
+  renderEvidence.cards = now;
+  renderBoard();
   if (lastUnlocked.size && [...got.keys()].some((id) => !lastUnlocked.has(id))) {
     // a new clue: the drawer tab glows until the case file is opened
     $("#drawerTab").classList.add("ping");
@@ -527,6 +633,7 @@ async function ask(text, botId) {
   if (!text) return;
   if (S && S.paused) { toast("The game is paused. Press Resume to carry on."); return; }
   if (asking) { toast(`Still waiting for ${asking} to answer…`); return; }
+  closeClues();                                   // talking puts the big picture away
   Speech.cancel();
   addLog("player", text);
   const target = botId || $("#askTarget").value;
@@ -576,6 +683,7 @@ async function toggleRec(target, botOverride) {
   if (S && S.paused) { toast("The game is paused. Press Resume to carry on."); return; }
   if (!Recorder.supported) { toast("Speech recognition isn't available in this browser — use Chrome, or type."); return; }
   recTarget = target;
+  closeClues();
   Recorder.botOverride = botOverride || null;
   Speech.cancel();                       // stop bot audio and drop queued lines
   await api("/api/interrupt", {});
@@ -833,7 +941,12 @@ function wire() {
   const drawer = (open) => { $("#drawer").classList.toggle("open", open); if (open) $("#drawerTab").classList.remove("ping"); };
   $("#drawerTab").onclick = () => drawer(!$("#drawer").classList.contains("open"));
   $("#drawerClose").onclick = () => drawer(false);
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { drawer(false); menu(false); } });
+  $("#clueView").onclick = (e) => { if (!e.target.closest(".cvText")) nextClue(); };
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    if (!$("#clueView").classList.contains("hidden")) { closeClues(); return; }    // the big picture first
+    drawer(false); menu(false);
+  });
 }
 
 async function pollLog() {

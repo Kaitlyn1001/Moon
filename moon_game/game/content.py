@@ -576,6 +576,46 @@ def bot_name(bot_id, lang="en"):
     return BOTS[bot_id][lang]
 
 
+# ---- Clue cards (author's design, 2026-12-01) ------------------------------
+# Each clue becomes one card on the case-file board, except the repair shop clue (E3), which is two: the lantern and
+# the light seen there at 20:40. img_stage: the picture appears from that stage of the clue (the bakery picture shows
+# Ben's account, so only once he has told it). cutout: a picture with a transparent background (no frame).
+E3_SPLIT = " A neighbour"
+CLUE_CARDS = {
+    "E0": [{"id": "E0", "img": "rope.png", "cutout": True}],
+    "E1": [{"id": "E1", "img": "cart_borrowed.jpg", "img_stage": 2}],
+    "E3": [{"id": "E3", "img": "lantern.jpg", "part": "before"},
+           {"id": "E3L", "title_en": "A Light in the Repair Shop", "img": "shop_light.jpg", "part": "after"}],
+    "E4": [{"id": "E4", "img": "note.png", "cutout": True}],
+    "E5": [{"id": "E5", "img": "photo.svg", "cutout": True}],
+    "E6": [{"id": "E6", "img": "bridge.jpg"}],
+}
+CARD_IDS_ALL = [c["id"] for cards in CLUE_CARDS.values() for c in cards]
+TIMELINE_SLOTS = ["8:00", "8:10", "8:20", "8:30", "8:40", "8:50", "9:00"]
+
+
+def clue_cards(eid, lang="en", stage=1):
+    """The cards of one found clue: id, title, full text, short teaser, picture (or None) and whether it's a cut-out."""
+    e = evidence_public(eid, lang, stage)
+    out = []
+    for d in CLUE_CARDS.get(eid, []):
+        text = e["text"]
+        if d.get("part") == "before":
+            text = text.split(E3_SPLIT)[0].strip()
+        elif d.get("part") == "after" and E3_SPLIT in text:
+            text = (E3_SPLIT + text.split(E3_SPLIT, 1)[1]).strip()
+        img = d["img"] if stage >= d.get("img_stage", 1) else None
+        teaser = text if len(text) <= 34 else text[:34].rsplit(" ", 1)[0].rstrip(",.:;") + "……"
+        out.append({"id": d["id"], "evidence": eid, "title": d.get(f"title_{lang}") or d.get("title_en") or e["title"],
+                    "text": text, "teaser": teaser, "img": img, "cutout": bool(d.get("cutout"))})
+    return out
+
+
+def cards_with_pictures(eid, stage=1):
+    """Which cards of a clue have a picture at this stage (shown big when the clue is found)."""
+    return [c["id"] for c in clue_cards(eid, "en", stage) if c["img"]]
+
+
 def evidence_public(eid, lang="en", stage=1):
     e = EVIDENCE[eid]
     two = stage >= 2 and f"text2_{lang}" in e

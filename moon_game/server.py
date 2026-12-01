@@ -642,7 +642,7 @@ class Handler(BaseHTTPRequestHandler):
                              "location": C.NPCS[n]["location"], "door": C.NPCS[n]["door"]} for n in C.NPC_IDS},
                 "doors": {d: C.loc_name(d, "en") for d in C.DOORS},
                 "voice_gender": C.VOICE_GENDER,
-                "evidence_ids": C.EVIDENCE_IDS, "places_total": len(C.LOCATION_IDS) - 1, "max_out": C.MAX_OUT,"multi_card": C.MULTI_CARD,
+                "evidence_ids": C.EVIDENCE_IDS, "card_ids": C.CARD_IDS_ALL, "timeline_slots": C.TIMELINE_SLOTS, "places_total": len(C.LOCATION_IDS) - 1, "max_out": C.MAX_OUT,"multi_card": C.MULTI_CARD,
                 "content_version": C.CONTENT_VERSION})
         if path == "/api/settings":
             return self._send(200, self._settings())
@@ -894,6 +894,8 @@ class Handler(BaseHTTPRequestHandler):
             return {"ok": not errors, "fields": errors, "message": e.readback(clean)}
         if path == "/api/answer/submit":
             return e.submit_answer(b.get("answer") or {}, bool(b.get("confirmed")))
+        if path == "/api/timeline/place":
+            return e.place_card(b.get("card"), b.get("slot"))
         if path == "/api/answer/decide":
             return e.decide(bool(b.get("believe")))
         if path == "/api/reveal_done":

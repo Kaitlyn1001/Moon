@@ -312,6 +312,24 @@ Nov 9–15 2026) so work can continue on any machine.
   vendored in `web/vendor/lame.min.js`. The mic is opened raw (no echo cancelling / noise suppression / auto gain)
   and never sent to the speakers. Each new recording asks for a new file (never overwrites the last one).
 
+## Clue pictures and the case-file board (author's design, 2026-12-01)
+- Designs: `线索/` (the pictures), `线索出现时/` (a clue shown big when found), `线索时间线页面/` (the board). Page copies
+  in `moon_game/web/clues/`: rope.png, note.png (cut-outs), cart_borrowed.jpg, lantern.jpg, shop_light.jpg, bridge.jpg,
+  photo.svg. The author's photo said "8:20 PM, 20 minutes before rehearsal", which breaks the alibi; photo.svg is the
+  author's cut-out with that line covered in the paper's colour and rewritten "Photo taken at 8:40 PM, at the end of
+  rehearsal (8:20 to 8:40)" (made by a script; if the author redraws the photo, replace photo.svg).
+- `content.CLUE_CARDS`: seven cards from six clues — the repair shop clue is two cards, `E3` (the lantern) and `E3L`
+  (the light at 20:40, split at " A neighbour"). The bakery picture shows Ben's account, so it appears only at E1
+  stage 2 (`img_stage`). `public_state.cards` lists the found cards in found order.
+- Found: script items carry `show_cards` (the clue read at a place, E0 in the opening, Ben's account) → the page shows
+  the picture(s) big in the middle (`showClues`); it stays until the player clicks (next picture / close), presses
+  Escape or starts talking.
+- The case file (right-edge tab) is now a board: an 8:00–9:00 timeline (10-minute marks) and the cards in a tray;
+  drag a card onto the timeline (snaps to the nearest mark, several on one mark stack) or back into the tray; click a
+  card to see it big with its full text and the team's notes. Placements are saved in `state.timeline`
+  (`/api/timeline/place`) and never checked — a thinking aid only. Partners and the map note are under "Your
+  partners · the map" at the bottom of the board.
+
 ## Running
 - Mac (author's): a LaunchAgent keeps http://localhost:8020 running; restart with `moon_game/start.sh`.
 - Windows: double-click `moon_game/start_windows.bat` (needs Python 3; installs `anthropic` and `pyserial`).

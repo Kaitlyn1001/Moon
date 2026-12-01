@@ -94,14 +94,29 @@
   <button class="drawerTab game-only" id="drawerTab" title="Case file" aria-label="Open the case file">
     <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M15 5l-7 7 7 7"/></svg>
   </button>
-  <aside class="drawer" id="drawer">
+  <!-- Case file board (author's design, 2026-12-01): a timeline and the clue cards; drag a card onto the timeline to
+       sort out what happened when (a thinking aid, nothing is checked). Click a card to see it big. -->
+  <aside class="drawer board" id="drawer">
     <div class="drawerHead"><h2>Case file <span class="sub" id="caseCount"></span></h2>
+      <span class="boardTip">Drag a card onto the timeline · click it to look closer</span>
       <button class="closeX" id="drawerClose" aria-label="Close">×</button></div>
-    <div class="mapnote">The road from the Town Square to the Repair Shop crosses a bridge.</div>
-    <div class="casefile" id="evidence"></div>
-    <h3 class="partnersHead">Your partners</h3>
-    <section class="partners" id="partners"></section>
+    <div class="tl">
+      <div class="tlLine" id="tlLine"></div>
+      <div class="tlZone" id="tlZone"></div>
+    </div>
+    <div class="tray" id="tray"></div>
+    <details class="boardMore"><summary>Your partners · the map</summary>
+      <div class="mapnote">The road from the Town Square to the Repair Shop crosses a bridge.</div>
+      <section class="partners" id="partners"></section></details>
+    <div class="hidden" id="evidence"></div>
   </aside>
+
+  <!-- A clue shown big: when it's found (stays until clicked or the player talks), or a card clicked on the board -->
+  <div class="clueView hidden" id="clueView"><div class="cvPanel" id="cvPanel">
+    <div class="cvPic"><img id="cvImg" alt=""></div>
+    <div class="cvText hidden" id="cvText"></div>
+    <div class="cvHint" id="cvHint">Click to close</div>
+  </div></div>
 
   <section class="resultWrap hidden" id="resultWrap"><div class="resultCard" id="resultCard"></div></section>
 
