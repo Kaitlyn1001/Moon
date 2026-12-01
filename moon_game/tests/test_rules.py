@@ -240,6 +240,32 @@ class RulesTest(unittest.TestCase):
         self.assertFalse(hasattr(self.e, "phone_call"))
         self.assertFalse(hasattr(D, "detect_call"))
 
+    def test_after_waking_the_square_the_reaction_and_the_plan_come_from_different_partners(self):
+        """Playtest 2026-12-02: "I forgot" got "no worries" and the first plan from the same partner."""
+        self.e.rng = FixedLegs(1)
+        tap(self.e, "esp32-3", "garden")                            # the Magician rests at the Garden
+        r = self.e.wake_square("bot_1")
+        self.e.report_done(r["script"]["move"])
+        r2 = self.e.continue_huddle("I forgot")
+        items = [i for i in r2["script"]["items"] if i.get("mode")]
+        modes = [i["mode"] for i in items]
+        self.assertEqual(modes[:2], ["huddle_react", "huddle_opinion"])
+        self.assertNotEqual(items[0]["speaker"], items[1]["speaker"])
+        for a, b in zip(items, items[1:]):
+            self.assertNotEqual(a["speaker"], b["speaker"], modes)   # nobody says two lines in a row
+
+    def test_the_first_clue_found_points_at_the_case_file_board_once(self):
+        r = tap(self.e, "esp32-2", "bakery")
+        tips = [i for i in r["script"]["items"] if i.get("open_board")]
+        self.assertEqual(len(tips), 1)
+        self.assertEqual((tips[0]["speaker"], tips[0]["text"]), ("bot_2", C.BOARD_TIP["bot_2"]))
+        modes = [i.get("mode") for i in r["script"]["items"]]
+        self.assertLess(r["script"]["items"].index(tips[0]), modes.index("discovery"))   # the question stays last
+        r = tap(self.e, "esp32-1", "theater")
+        self.assertFalse([i for i in r["script"]["items"] if i.get("open_board")])     # only once a game
+        for t in C.BOARD_TIP.values():
+            self.assertNotRegex(t.lower(), r"\bscan|\bnfc|\btag\b|\bcard\b")
+
     def test_shaking_a_partner_at_the_square_wakes_the_team(self):
         self.e.rng = FixedLegs(1)
         tap(self.e, "esp32-2", "bakery")                            # tired right away: rests at the Bakery

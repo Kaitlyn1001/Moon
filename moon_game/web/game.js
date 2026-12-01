@@ -107,6 +107,10 @@ let sceneNow = null, sceneLayer = 0, morningNow = false;
 // The narrator names a place in the opening: its LED on the table fades in and out once
 Speech.onShow = (it) => {
   if (it.show_cards && it.show_cards.length) showClues(it.show_cards);     // a clue was found: its picture, big
+  // The partner points at the board: it opens while they speak, then goes back to its tab (glowing) when the next
+  // line starts, unless the player has started using it
+  if (it.open_board && openBoard) { closeClues(); openBoard(true); boardByTip = true; boardTouched = false; }
+  else if (boardByTip && !boardTouched) { closeTipBoard(); $("#drawerTab").classList.add("ping"); }
   if (it.place_light) api("/api/hw/place_pulse", { location: it.place_light }).catch(() => {});
   if (it.npc_light) api("/api/hw/npc_pulse", { npc: it.npc_light }).catch(() => {});
 };
@@ -416,6 +420,8 @@ function makeDraggable(el) {
 // When a clue is found its picture(s) appear in the middle and stay until the player clicks (next picture / close)
 // or starts talking. Clicking a card on the board shows it the same way, with its full text.
 let cluePages = [], clueDetail = false;
+let openBoard = null, boardByTip = false, boardTouched = false;       // the case-file board, opened by a partner's tip until the player talks
+function closeTipBoard() { if (boardByTip && openBoard) openBoard(false); boardByTip = false; }
 async function showClues(ids, detail = false) {
   if (!ids || !ids.length) return;
   if (ids.some((id) => !cardById(id))) await refresh();
@@ -634,6 +640,7 @@ async function ask(text, botId) {
   if (S && S.paused) { toast("The game is paused. Press Resume to carry on."); return; }
   if (asking) { toast(`Still waiting for ${asking} to answer…`); return; }
   closeClues();                                   // talking puts the big picture away
+  closeTipBoard();
   Speech.cancel();
   addLog("player", text);
   const target = botId || $("#askTarget").value;
@@ -684,6 +691,7 @@ async function toggleRec(target, botOverride) {
   if (!Recorder.supported) { toast("Speech recognition isn't available in this browser — use Chrome, or type."); return; }
   recTarget = target;
   closeClues();
+  closeTipBoard();
   Recorder.botOverride = botOverride || null;
   Speech.cancel();                       // stop bot audio and drop queued lines
   await api("/api/interrupt", {});
@@ -938,7 +946,9 @@ function wire() {
   $("#btnDev").onclick = () => { $("#dev").open = true; };
   $("#dev summary .closeX").onclick = (e) => { e.preventDefault(); $("#dev").open = false; };
   // case file drawer
-  const drawer = (open) => { $("#drawer").classList.toggle("open", open); if (open) $("#drawerTab").classList.remove("ping"); };
+  const drawer = (open) => { $("#drawer").classList.toggle("open", open); if (open) $("#drawerTab").classList.remove("ping"); if (!open) boardByTip = false; };
+  openBoard = drawer;
+  $("#drawer").addEventListener("pointerdown", () => { if (boardByTip) boardTouched = true; });
   $("#drawerTab").onclick = () => drawer(!$("#drawer").classList.contains("open"));
   $("#drawerClose").onclick = () => drawer(false);
   $("#clueView").onclick = (e) => { if (!e.target.closest(".cvText")) nextClue(); };

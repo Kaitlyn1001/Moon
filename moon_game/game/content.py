@@ -42,6 +42,17 @@ PASSING_LINE = {"bot_1": "We've been here already. Let's keep going.",
                 "bot_2": "Ooh, we've done this one! Keep walking.",
                 "bot_3": "This act we've already seen. On we go."}
 
+# The first clue found at a place: the finder points the player at the case-file board in its own voice, and the
+# page opens the board while it speaks (author, 2026-12-02; once per game)
+BOARD_TIP = {
+    "bot_1": "One habit worth having: everything we find goes into the case file on the right. Drag the clues onto "
+             "the timeline at the time they happened, or click one to read it again. It keeps facts apart from guesses.",
+    "bot_2": "Ooh, reporter's habit: I write everything down! All our clues are in the case file on the right. Try "
+             "dragging them onto the timeline where they happened, or click one to read it again. It really helps.",
+    "bot_3": "A trick is easier to see when it's laid out in order. Our clues are in the case file on the right: drag "
+             "them onto the timeline at their time, or click one to look at it again.",
+}
+
 # The player says what they're going to do ("let's go to the Garden", "ok", "I'll go find the Reporter"): the
 # partner just agrees in a few words (mode "ack")
 DECISION_RE = (r"^\s*(ok(ay)?|sure|yes|yep|alright|all right|fine|sounds good|good idea|let'?s\b|let me\b|i'?ll\b|i will\b|"

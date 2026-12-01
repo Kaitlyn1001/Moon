@@ -280,6 +280,15 @@ console under ⚙ API keys (written only to the local `.env`).
   vendored in `web/vendor/lame.min.js`. The mic is opened raw (no echo cancelling / noise suppression / auto gain)
   and never sent to the speakers. Each new recording asks for a new file (never overwrites the last one).
 
+## Author's playtest points (2026-12-02)
+- After waking the square, the reaction to what the player said and the first plan come from **different** partners
+  (`continue_huddle` wake branch: the second partner reacts, the first proposes; one partner said both before).
+- **Case-file tip**: the first time a partner finds a clue at a place, right after reading it, that partner says one
+  line in its own voice (`content.BOARD_TIP`, item `open_board`): everything goes in the case file on the right; drag
+  clues onto the timeline or click one to read it again. The board opens while it speaks, closes when the next line
+  starts (the tab glows), and stays open if the player has started using it. Once per game (`notices.board_tip`).
+  Not in the opening: the board is hidden during the full-screen subtitles.
+
 ## The case (content version 3.0 — New map.pdf, 2026-11-18; the case itself dates from 2026-11-10)
 
 The case was reworked so no single clue or ordinary question gives the answer. Saves from older case

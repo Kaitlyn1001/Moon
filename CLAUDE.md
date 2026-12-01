@@ -330,6 +330,15 @@ Nov 9–15 2026) so work can continue on any machine.
   (`/api/timeline/place`) and never checked — a thinking aid only. Partners and the map note are under "Your
   partners · the map" at the bottom of the board.
 
+## Author's playtest points (2026-12-02)
+- After waking the square, the reaction to what the player said and the first plan come from **different** partners
+  (`continue_huddle` wake branch: the second partner reacts, the first proposes; one partner said both before).
+- **Case-file tip**: the first time a partner finds a clue at a place, right after reading it, that partner says one
+  line in its own voice (`content.BOARD_TIP`, item `open_board`): everything goes in the case file on the right; drag
+  clues onto the timeline or click one to read it again. The board opens while it speaks, closes when the next line
+  starts (the tab glows), and stays open if the player has started using it. Once per game (`notices.board_tip`).
+  Not in the opening: the board is hidden during the full-screen subtitles.
+
 ## Running
 - Mac (author's): a LaunchAgent keeps http://localhost:8020 running; restart with `moon_game/start.sh`.
 - Windows: double-click `moon_game/start_windows.bat` (needs Python 3; installs `anthropic` and `pyserial`).
@@ -339,7 +348,7 @@ Nov 9–15 2026) so work can continue on any machine.
   `data/` are not committed.
 
 ## Testing
-- `cd moon_game && python3 -m unittest discover -s tests` (105 tests: rules, roads / two out / pats / tiredness / calls / time pressure, retired cards / doors, acceptance tests A01–A11,
+- `cd moon_game && python3 -m unittest discover -s tests` (108 tests: rules, roads / two out / pats / tiredness / calls / time pressure, retired cards / doors, acceptance tests A01–A11,
   flicker, serial bridge; the 2 serial/flicker tests need a Unix pty and are skipped on Windows).
 - On Windows, scripts should call `http://127.0.0.1:8020` (Python's `localhost` tries IPv6 first: ~2 s per request).
 - Never test in a browser on the author's live server while they might be playing: opening the game page takes
