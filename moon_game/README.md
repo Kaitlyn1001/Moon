@@ -269,6 +269,17 @@ console under ⚙ API keys (written only to the local `.env`).
 - In the opening, as the narrator names each place, its LED fades in and out once (~1.6 s): item `place_light`
   → page `Speech.onShow` → `/api/hw/place_pulse` → firmware `PLACEPULSE <0-4>` (place LEDs now always PWM).
 
+## Session recording (2026-12-01)
+- Gear menu → **Record audio…** (`web/session_recorder.js`): the game's sound + a microphone (the DJI Mic 3 receiver is
+  picked automatically when its name contains "DJI") mixed into one MP3, written straight into a file the player picks
+  (Chrome / Edge `showSaveFilePicker`; other browsers download it at Stop). Start / Stop button, a red REC badge with
+  the time in the top bar, live level meters, a level slider for each source (recording only, saved per browser).
+- Every game sound now goes through one node, `Speech.audioOut()` / `Speech.out` (voices, sound effects, background
+  loops); the recorder taps it. Not captured: the browser's stand-in voice (only when ElevenLabs is unreachable).
+- MP3 encoding (192 kbps stereo, the audio context's rate) runs in `web/mp3_worker.js` with lamejs 1.2.1 (LGPL),
+  vendored in `web/vendor/lame.min.js`. The mic is opened raw (no echo cancelling / noise suppression / auto gain)
+  and never sent to the speakers. Each new recording asks for a new file (never overwrites the last one).
+
 ## The case (content version 3.0 — New map.pdf, 2026-11-18; the case itself dates from 2026-11-10)
 
 The case was reworked so no single clue or ordinary question gives the answer. Saves from older case

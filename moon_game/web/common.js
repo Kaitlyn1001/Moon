@@ -31,7 +31,15 @@ const Speech = {
   onTtsError: (speaker, msg) => console.warn("TTS", speaker, msg),   // shown to the user by each page
   ttsOk: null,             // null unknown, true ElevenLabs works, false fall back to browser
   ctx: null,
+  out: null,               // every game sound goes through this node to the speakers (the session recorder taps it)
   lastLevelSent: 0,
+
+  // The page's one audio graph: voices, sound effects and background loops all end in Speech.out
+  audioOut() {
+    this.ctx = this.ctx || new (window.AudioContext || window.webkitAudioContext)();
+    if (!this.out) { this.out = this.ctx.createGain(); this.out.connect(this.ctx.destination); }
+    return this.out;
+  },
 
   // Pause / resume (the gear menu's Pause): the voice stops mid-line and the script waits; resume carries on
   paused: false,
@@ -124,12 +132,12 @@ const Speech = {
     this.audio = a;
     let analyser = null, data = null;
     try {
-      this.ctx = this.ctx || new (window.AudioContext || window.webkitAudioContext)();
+      const out = this.audioOut();
       if (this.ctx.state === "suspended") this.ctx.resume();
       const src = this.ctx.createMediaElementSource(a);
       analyser = this.ctx.createAnalyser();
       analyser.fftSize = 512;
-      src.connect(analyser); analyser.connect(this.ctx.destination);
+      src.connect(analyser); analyser.connect(out);
       data = new Uint8Array(analyser.fftSize);
     } catch (e) { analyser = null; }
     this.peak = 6;
@@ -220,6 +228,11 @@ const Speech = {
     return new Promise((resolve) => {
       const a = new Audio(`/web/sfx/${this.SFX_FILE[name] || name + ".mp3"}`);
       this.sfxAudio = a;
+      try {                                      // through the page's audio graph, so a session recording has it
+        const out = this.audioOut();
+        if (this.ctx.state === "suspended") this.ctx.resume();
+        this.ctx.createMediaElementSource(a).connect(out);
+      } catch (e) {}
       let fin = false;
       const done = () => { if (fin) return; fin = true; clearInterval(guard); resolve(); };
       a.onended = done; a.onerror = done;
@@ -454,13 +467,13 @@ function loopSound(name) {
   a.loop = true;
   const node = { audio: a, gain: null, level: 0 };
   try {
-    Speech.ctx = Speech.ctx || new (window.AudioContext || window.webkitAudioContext)();
+    const out = Speech.audioOut();
     if (Speech.ctx.state === "suspended") Speech.ctx.resume();
     const src = Speech.ctx.createMediaElementSource(a);
     node.gain = Speech.ctx.createGain();
     node.gain.gain.value = 0;
     src.connect(node.gain);
-    node.gain.connect(Speech.ctx.destination);
+    node.gain.connect(out);
   } catch (e) { a.volume = 0; }
   node.set = (v) => { node.level = v; if (node.gain) node.gain.gain.value = v; else a.volume = Math.min(1, v); };
   node.play = () => { if (Speech.ctx && Speech.ctx.state === "suspended") Speech.ctx.resume(); return a.play().catch(() => {}); };

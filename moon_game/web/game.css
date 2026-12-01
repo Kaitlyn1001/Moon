@@ -262,3 +262,26 @@ body.cinema .stage .line.fading { opacity: 0; }
 .submitBtn.final { background: #c0392b; box-shadow: 0 0 0 calc(4 * var(--u)) rgba(192, 57, 43, .25); }
 .decideRow { justify-content: center; gap: calc(16 * var(--u)); margin-top: calc(18 * var(--u)); }
 .decideRow button { font-size: calc(18 * var(--u)); padding: calc(12 * var(--u)) calc(26 * var(--u)); }
+
+/* Session recording (Record audio… in the gear menu) */
+.recBadge { display: inline-flex; align-items: center; gap: calc(8 * var(--u)); margin-right: calc(14 * var(--u)); border: 0; border-radius: 999px;
+  background: #b3261e; color: #fff; font: 800 calc(15 * var(--u)) var(--body); padding: calc(7 * var(--u)) calc(14 * var(--u)); cursor: pointer; }
+.recBadge.hidden { display: none; }
+.recBadge .dot { width: calc(10 * var(--u)); height: calc(10 * var(--u)); border-radius: 50%; background: #fff; animation: recBlink 1.2s infinite; }
+@keyframes recBlink { 50% { opacity: .25; } }
+.recBox { max-width: min(640px, calc(100vw - 32px)); }
+.recRow { display: flex; align-items: center; gap: 10px; margin: 12px 0; flex-wrap: wrap; }
+.recLabel { width: 110px; flex: none; font-weight: 700; color: #4a3d3b; }
+.recFile { flex: 1; min-width: 140px; color: #4a3d3b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recRow select { flex: 1; min-width: 160px; padding: 6px; }
+.recMeter { flex: 1; min-width: 100px; height: 10px; border-radius: 5px; background: #e6dcdc; overflow: hidden; }
+.recMeter i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #4c9a5b, #d9a43a 75%, #b3261e); transition: width .08s linear; }
+.recRow input[type=range] { width: 140px; }
+.recPct { width: 44px; text-align: right; color: #6b5c5a; font-variant-numeric: tabular-nums; }
+.recMain { margin-top: 18px; }
+.recToggle { font-weight: 800; min-width: 190px; }
+.recToggle.on { background: #b3261e !important; }
+.recStatus { color: #4a3d3b; font-variant-numeric: tabular-nums; }
+.recStatus.bad { color: #b3261e; }
+.recHint { color: #8a5a1a; }
+@media (max-width: 560px) { .recLabel { width: 100%; } }
