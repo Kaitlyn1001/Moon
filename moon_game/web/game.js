@@ -186,6 +186,7 @@ async function loadContent() { K = await api("/api/content"); Speech.genders = K
 // ------------------------------------------------------------------ rendering
 function render() {
   if (!S || !K) return;
+  if (typeof SessionRec !== "undefined" && SessionRec.onState) SessionRec.onState(S);   // automatic recording
   $("#phase").textContent = PHASES[S.phase] || S.phase;
   $("#moves").textContent = S.places_searched;
   setScene();

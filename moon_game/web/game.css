@@ -344,3 +344,6 @@ body.cinema .stage .line.fading { opacity: 0; }
 .cvPanel.noPic .cvText { max-height: none; }
 /* in the opening the subtitles stay readable under the picture */
 body.cinema .cvPanel { top: calc(40 * var(--u)); bottom: calc(300 * var(--u)); left: 22%; right: 22%; }
+
+.recAutoRow { gap: 8px; font-weight: 600; color: #4a3d3b; cursor: pointer; }
+.recAutoRow input { width: 18px; height: 18px; }

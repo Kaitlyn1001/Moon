@@ -205,14 +205,16 @@
 <!-- Record the session: game sound + microphone (e.g. DJI Mic 3) into one MP3 file (session_recorder.js) -->
 <div class="modal hidden" id="recModal"><div class="box recBox">
   <h2>Record session audio</h2>
-  <p class="small">Records every voice, sound effect and background sound of the game together with your microphone into one MP3 file.</p>
-  <div class="recRow"><span class="recLabel">Save to</span><span class="recFile" id="recFile">No file chosen yet</span><button id="recChoose">Choose file…</button></div>
+  <p class="small">Records the game's voices, sound effects and background sounds together with your microphone, one MP3 per game, saved on the game computer.</p>
+  <label class="recRow recAutoRow"><input type="checkbox" id="recAuto" checked> Record automatically: start when a game starts, stop when it ends</label>
+  <div class="recRow"><span class="recLabel">Saved in</span><span class="recFile" id="recFile">the recordings folder on the game computer</span></div>
   <div class="recRow"><span class="recLabel">Microphone</span><select id="recMic"></select><button id="recRefresh" title="Look for microphones again">↻</button></div>
   <p class="small recHint hidden" id="recDjiHint">No DJI microphone found. Plug in the DJI Mic 3 receiver (USB-C), switch it on, then press ↻.</p>
+  <p class="small recHint hidden" id="recNoMicHint">No microphone can be used in this window (on an iPad, Safari allows none here). This window records the game sound; keep the game page open on the computer with the DJI receiver to record the microphone there.</p>
   <div class="recRow"><span class="recLabel">Game sound</span><div class="recMeter"><i id="recGameMeter"></i></div><input type="range" id="recGameLvl" min="0" max="200" value="100"><span class="recPct">100%</span></div>
   <div class="recRow"><span class="recLabel">Microphone</span><div class="recMeter"><i id="recMicMeter"></i></div><input type="range" id="recMicLvl" min="0" max="300" value="100"><span class="recPct">100%</span></div>
   <div class="recRow recMain"><button class="primary recToggle" id="recToggle">● Start recording</button><span class="recStatus" id="recStatus"></span></div>
-  <p class="small">The levels only change the recording, not what you hear. Keep this page open while recording; the file is complete once you press Stop.</p>
+  <p class="small">The levels only change the recording, not what you hear. The file is saved as it goes; if this page closes, what was recorded so far is kept.</p>
   <div class="row" style="justify-content:flex-end"><button id="recClose">Close</button></div>
 </div></div>
 

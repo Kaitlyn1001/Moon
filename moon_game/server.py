@@ -17,6 +17,7 @@ import sys
 import threading
 import time
 import urllib.error
+import uuid
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
@@ -45,6 +46,9 @@ from game.hardware import HardwareBridge, SHAKE_DEFAULTS   # noqa: E402
 
 PORT = int(os.environ.get("PORT", "8020"))
 HOST = os.environ.get("HOST", "127.0.0.1")
+# Session recordings (MP3s sent by the game page) land here, on this computer, whichever device records
+# (2026-12-06: one file per game, started and stopped with the game). Not in git.
+REC_DIR = os.environ.get("REC_DIR") or os.path.join(os.path.dirname(ROOT), "recordings")
 DATA = os.path.join(ROOT, "data")
 WEB = os.path.join(ROOT, "web")
 ELEVEN_MODEL = os.environ.get("ELEVEN_MODEL", "eleven_turbo_v2_5")
@@ -221,6 +225,49 @@ def npc_board_connected():
 
 def npc_light_level(npc, level):
     return bridge.send(NPC_LIGHTS, f"NPCL {npc.upper()} {int(max(0, min(100, level)))}")
+
+
+_recs = {}                 # recording id -> {"path", "bytes"}
+_recs_lock = threading.Lock()
+
+
+def rec_start(part, game_id=None):
+    """A new MP3 in REC_DIR: moon-<date>_<time>[-<game>]-<part>.mp3 (part: mix = game sound + mic, game, mic)."""
+    part = part if part in ("mix", "game", "mic") else "mix"
+    os.makedirs(REC_DIR, exist_ok=True)
+    stamp = time.strftime("%Y-%m-%d_%H-%M-%S")
+    gid = "".join(ch for ch in str(game_id or "") if ch.isalnum())[:10]
+    base = f"moon-{stamp}" + (f"-{gid}" if gid else "") + f"-{part}"
+    name, k = base + ".mp3", 2
+    while os.path.exists(os.path.join(REC_DIR, name)):
+        name, k = f"{base}-{k}.mp3", k + 1
+    path = os.path.join(REC_DIR, name)
+    open(path, "wb").close()
+    rid = uuid.uuid4().hex[:12]
+    with _recs_lock:
+        _recs[rid] = {"path": path, "bytes": 0}
+    engine._log("recording_start", file=name, part=part)
+    return {"ok": True, "id": rid, "name": name, "folder": REC_DIR}
+
+
+def rec_append(rid, data):
+    with _recs_lock:
+        r = _recs.get(rid)
+        if not r:
+            return {"ok": False, "error": "no_recording"}
+        with open(r["path"], "ab") as f:
+            f.write(data)
+        r["bytes"] += len(data)
+        return {"ok": True, "bytes": r["bytes"]}
+
+
+def rec_stop(rid):
+    with _recs_lock:
+        r = _recs.pop(rid, None)
+    if not r:
+        return {"ok": False, "error": "no_recording"}
+    engine._log("recording_stop", file=os.path.basename(r["path"]), bytes=r["bytes"])
+    return {"ok": True, "name": os.path.basename(r["path"]), "bytes": r["bytes"], "folder": REC_DIR}
 
 
 def npc_light_fade(npc, start, end, seconds=0.6):
@@ -713,6 +760,13 @@ class Handler(BaseHTTPRequestHandler):
     # ---- POST
     def do_POST(self):
         path = urlparse(self.path).path
+        if path == "/api/rec/chunk":
+            # Raw MP3 bytes for an open recording, appended in order (the page sends them every ~1.5 s)
+            from urllib.parse import parse_qs
+            rid = (parse_qs(urlparse(self.path).query).get("id") or [""])[0]
+            n = int(self.headers.get("Content-Length") or 0)
+            data = self.rfile.read(n) if n else b""
+            return self._send(200, rec_append(rid, data))
         if path == "/api/stt":
             # Raw recorded audio from the page (any browser) → ElevenLabs speech-to-text
             n = int(self.headers.get("Content-Length") or 0)
@@ -1026,6 +1080,12 @@ class Handler(BaseHTTPRequestHandler):
                 return {"ok": npc_light_level(b["bot_id"], b.get("level", 0))}
             dev = device_for_bot(b.get("bot_id"))
             return {"ok": bool(dev) and bridge.level(dev, b.get("level", 0))}
+        if path == "/api/rec/start":
+            return rec_start(b.get("part"), b.get("game_id"))
+        if path == "/api/rec/stop":
+            return rec_stop(b.get("id"))
+        if path == "/api/rec/info":
+            return {"ok": True, "folder": REC_DIR}
         if path == "/api/hw/npc_glow":
             # The opening: a resident's light fades in and stays on as they are named; "all" off fades all three out
             who = b.get("npc")

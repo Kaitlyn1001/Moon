@@ -313,6 +313,18 @@ console under ⚙ API keys (written only to the local `.env`).
   (`_ctxPaused`); any tap / click / key wakes it (`wakeAudio`, plus a silent sound on the first tap). The `<audio>`
   path stays as a fallback. Background loops are still `<audio>` elements.
 
+## Recordings saved by the game server (2026-12-06; replaces the file picker)
+- Recordings go to `Moon/recordings/` on the game computer (`server.REC_DIR`, env `REC_DIR` overrides; gitignored),
+  sent by the page in ~1.5 s pieces (`/api/rec/start`, `/api/rec/chunk?id=`, `/api/rec/stop`), so a closed page
+  keeps what was recorded. Names: `moon-<date>_<time>-<game id>-<part>.mp3`.
+- **Automatic** (Record window: "Record automatically", on by default, per device): starts when a game starts (phase
+  leaves setup, or the page opens mid-game) and stops when it ends (`ended`) or restarts (`SessionRec.onState`, called
+  from `render`). Manual Start / Stop still there.
+- What each window records: the window that plays the game → game sound + its microphone (`-mix`) or game sound only
+  (`-game`, e.g. the iPad: Safari allows no mic on http); any other open window → its microphone only (`-mic`, e.g.
+  the PC with the DJI receiver while the iPad plays). Same game → same date/time/game id prefix, to line up in editing.
+- With no microphone ever chosen on a device, the DJI receiver ("Wireless Mic Rx" on Windows) is used when plugged in.
+
 ## The case (content version 3.0 — New map.pdf, 2026-11-18; the case itself dates from 2026-11-10)
 
 The case was reworked so no single clue or ordinary question gives the answer. Saves from older case

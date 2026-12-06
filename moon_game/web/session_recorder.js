@@ -1,46 +1,39 @@
-// Session recording (2026-12-01): the game's own sound (every voice, sound effect and background loop, i.e.
-// everything that goes through Speech.out) and a microphone (the DJI Mic 3 receiver, or any other input) are
-// mixed in the page's audio graph and encoded to one MP3, which is written straight into a file the player
-// picks on their hard drive (File System Access API, Chrome / Edge). Without that API the MP3 is kept in
-// memory and downloaded when the recording stops.
+// Session recording. The game's own sound (every voice, sound effect and background loop: everything that goes
+// through Speech.out) and/or a microphone (the DJI Mic 3 receiver) are encoded to MP3 in this page and sent to the
+// game server, which saves them in the "recordings" folder on the game computer (2026-12-06: one file per game).
+//
+// Automatic (default on, per device): recording starts when a game starts and stops when it ends (or on Restart).
+//   - the window that plays the game (it makes the sound) records game sound + the microphone, if it can open
+//     one: "…-mix.mp3", or "…-game.mp3" without a mic (the iPad: Safari allows no mic on plain http)
+//   - another open window (e.g. the PC while the iPad plays) records only its microphone: "…-mic.mp3"
+//   Files of the same game share the date, time and game id at the start of their names.
+// The Record window (gear menu) also has a manual Start / Stop.
 //
 // Mix:  Speech.out ──► gameGain ─┐
-//                                 ├─► tap (ScriptProcessor) ─► mp3_worker.js ─► file
+//                                 ├─► tap (ScriptProcessor) ─► mp3_worker.js ─► server ─► recordings/…mp3
 //       mic ──────────► micGain ──┘
 // The microphone is never sent to the speakers (no feedback); the tap's own output is silent.
-// Not captured: the browser's built-in stand-in voice (only used when ElevenLabs is unreachable).
 
 const SessionRec = {
   active: false,
-  handle: null,          // FileSystemFileHandle chosen by the player
-  writable: null,
-  memory: null,          // chunks kept in memory when the browser can't write to a file
+  part: null,            // "mix" | "game" | "mic"
+  id: null,              // the server's id for the open file
+  name: "",
+  folder: "",
   worker: null,
   started: 0,
-  bytes: 0,
+  bytes: 0,              // MP3 bytes made
+  sent: 0,               // MP3 bytes the server has saved
   KBPS: 192,
   nodes: {},
   micStream: null,
-  _writes: Promise.resolve(),
-
-  canPickFile() { return typeof window.showSaveFilePicker === "function"; },
-
-  suggestedName() {
-    const d = new Date(), p = (n) => String(n).padStart(2, "0");
-    return `moon-session-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}.mp3`;
-  },
-
-  async chooseFile() {
-    if (!this.canPickFile()) throw new Error("This browser can't save straight to a file; the MP3 will be downloaded when you stop.");
-    this.handle = await window.showSaveFilePicker({
-      suggestedName: this.suggestedName(),
-      types: [{ description: "MP3 audio", accept: { "audio/mpeg": [".mp3"] } }],
-    });
-    return this.handle.name;
-  },
+  _pending: [],
+  _upload: Promise.resolve(),
+  _timer: null,
 
   // Microphones by name (names only appear once the browser has been allowed to use the microphone)
   async listMics() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return [];
     let devs = await navigator.mediaDevices.enumerateDevices();
     if (!devs.some((d) => d.kind === "audioinput" && d.label)) {
       try { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach((t) => t.stop()); } catch (e) {}
@@ -51,49 +44,49 @@ const SessionRec = {
 
   isDji(label) { return /dji|mic ?3|wireless mic/i.test(label || ""); },
 
-  async start({ micId, gameLevel = 1, micLevel = 1 } = {}) {
-    if (this.active) return;
-    const out = Speech.audioOut();
-    const ac = Speech.ctx;
-    if (ac.state === "suspended") await ac.resume();
-
-    // The microphone: raw, no echo cancelling / noise suppression / auto gain (they would pump the voices)
-    this.micStream = null;
-    if (micId !== "none") {
-      this.micStream = await navigator.mediaDevices.getUserMedia({ audio: {
+  async _openMic(micId) {
+    if (micId === "none" || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return null;
+    try {
+      // Raw: no echo cancelling / noise suppression / auto gain (they would pump the voices)
+      return await navigator.mediaDevices.getUserMedia({ audio: {
         deviceId: micId ? { exact: micId } : undefined, channelCount: { ideal: 2 },
         echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    } catch (e) {
+      return null;           // no mic here (or not allowed): record without it
     }
+  },
 
-    // The file (or memory)
-    this.memory = null;
-    if (this.handle) {
-      this.writable = await this.handle.createWritable();      // replaces the file's old contents
-    } else {
-      this.writable = null; this.memory = [];
-    }
+  // withGame: record the game's sound (only the window that plays it). Returns the file name, or null if there is
+  // nothing to record (no game sound and no microphone).
+  async start({ withGame = true, micId, gameLevel = 1, micLevel = 1, gameId } = {}) {
+    if (this.active) return this.name;
+    const out = Speech.audioOut();
+    const ac = Speech.ctx;
+    if (ac.state === "suspended") { try { await ac.resume(); } catch (e) {} }
+    this.micStream = await this._openMic(micId);
+    if (!withGame && !this.micStream) return null;
+    const part = withGame ? (this.micStream ? "mix" : "game") : "mic";
+
+    const r = await api("/api/rec/start", { part, game_id: gameId });
+    if (!r || !r.ok) { if (this.micStream) this.micStream.getTracks().forEach((t) => t.stop()); throw new Error("the game server didn't open a file"); }
+    Object.assign(this, { id: r.id, name: r.name, folder: r.folder, part, bytes: 0, sent: 0, _pending: [], _upload: Promise.resolve() });
 
     // The encoder
     this.worker = new Worker("/web/mp3_worker.js");
     this.worker.postMessage({ cmd: "init", rate: ac.sampleRate, kbps: this.KBPS });
-    this.bytes = 0;
-    this._writes = Promise.resolve();
     this.worker.onmessage = (e) => {
-      if (e.data.mp3) {
-        const chunk = e.data.mp3;
-        this.bytes += chunk.length;
-        if (this.writable) this._writes = this._writes.then(() => this.writable.write(chunk)).catch((err) => this._fail(err));
-        else this.memory.push(chunk);
-      }
+      if (e.data.mp3) { this.bytes += e.data.mp3.length; this._pending.push(e.data.mp3); }
       if (e.data.done && this._onFlushed) this._onFlushed();
     };
 
     // The mix
     const n = this.nodes = {};
     n.mix = ac.createGain();
-    n.game = ac.createGain(); n.game.gain.value = gameLevel;
-    out.connect(n.game); n.game.connect(n.mix);
-    n.gameMeter = ac.createAnalyser(); n.gameMeter.fftSize = 1024; n.game.connect(n.gameMeter);
+    if (withGame) {
+      n.game = ac.createGain(); n.game.gain.value = gameLevel;
+      out.connect(n.game); n.game.connect(n.mix);
+      n.gameMeter = ac.createAnalyser(); n.gameMeter.fftSize = 1024; n.game.connect(n.gameMeter);
+    }
     if (this.micStream) {
       n.micSrc = ac.createMediaStreamSource(this.micStream);
       n.mic = ac.createGain(); n.mic.gain.value = micLevel;
@@ -113,7 +106,22 @@ const SessionRec = {
 
     this.active = true;
     this.started = Date.now();
-    window.addEventListener("beforeunload", this._warn);
+    this._timer = setInterval(() => this._send(), 1500);
+    return this.name;
+  },
+
+  // Send what has been encoded so far, in order (a failed send is kept and tried again next time)
+  _send() {
+    if (!this._pending.length || !this.id) return this._upload;
+    const chunks = this._pending; this._pending = [];
+    const size = chunks.reduce((a, c) => a + c.length, 0);
+    const body = new Uint8Array(size);
+    let o = 0; for (const c of chunks) { body.set(c, o); o += c.length; }
+    const id = this.id;
+    this._upload = this._upload.then(() => fetch(`/api/rec/chunk?id=${id}`, { method: "POST", body })
+      .then((r) => r.json()).then((j) => { if (j.ok) this.sent = j.bytes; else throw new Error(j.error); })
+      .catch((e) => { this._pending.unshift(body); if (this.onError) this.onError(e); }));
+    return this._upload;
   },
 
   setLevels(gameLevel, micLevel) {
@@ -132,46 +140,30 @@ const SessionRec = {
     return { game: rms(this.nodes.gameMeter), mic: rms(this.nodes.micMeter) };
   },
 
-  // Stops, finishes the MP3 and closes the file. Returns {name, bytes, seconds, downloaded}.
+  // Stops, finishes the MP3 and closes the file on the server. Returns {name, folder, bytes, seconds}.
   async stop() {
     if (!this.active) return null;
     this.active = false;
-    window.removeEventListener("beforeunload", this._warn);
+    clearInterval(this._timer);
     const seconds = Math.round((Date.now() - this.started) / 1000);
     const n = this.nodes;
-    try { Speech.out.disconnect(n.game); } catch (e) {}
+    try { if (n.game) Speech.out.disconnect(n.game); } catch (e) {}
     try { n.mix.disconnect(); n.tap.disconnect(); n.silent.disconnect(); if (n.micSrc) n.micSrc.disconnect(); } catch (e) {}
     if (this.micStream) this.micStream.getTracks().forEach((t) => t.stop());
     this.micStream = null;
     await new Promise((r) => { this._onFlushed = r; this.worker.postMessage({ cmd: "flush" }); setTimeout(r, 5000); });
     this._onFlushed = null;
     this.worker.terminate(); this.worker = null;
-    let name, downloaded = false;
-    if (this.writable) {
-      await this._writes;
-      await this.writable.close();          // the file only appears complete on disk once it is closed
-      this.writable = null;
-      name = this.handle.name;
-    } else {
-      name = this.suggestedName();
-      const url = URL.createObjectURL(new Blob(this.memory, { type: "audio/mpeg" }));
-      const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-      this.memory = null; downloaded = true;
-    }
-    this.nodes = {};
-    return { name, bytes: this.bytes, seconds, downloaded };
+    await this._send();
+    if (this._pending.length) await this._send();          // one more try for anything that failed
+    await api("/api/rec/stop", { id: this.id }).catch(() => {});
+    const res = { name: this.name, folder: this.folder, bytes: this.bytes, seconds };
+    this.id = null; this.nodes = {};
+    return res;
   },
-
-  _fail(err) {
-    console.error("Session recording: writing the file failed", err);
-    if (this.onError) this.onError(err);
-  },
-
-  _warn(e) { e.preventDefault(); e.returnValue = "A recording is running."; return e.returnValue; },
 };
 
-// ------------------------------------------------------------------ the Record window on the game page
+// ------------------------------------------------------------------ the Record window, and the automatic recording
 (function recordUi() {
   const $ = (s) => document.querySelector(s);
   if (!$("#recModal")) return;
@@ -179,10 +171,18 @@ const SessionRec = {
   const fmtSize = (b) => b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.round(b / 1e3)} KB`;
   const store = { get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } },
                   set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
-  let timer = null;
+  let timer = null, lastStatus = "";
 
-  const status = (t, bad) => { $("#recStatus").textContent = t; $("#recStatus").classList.toggle("bad", !!bad); };
+  const status = (t, bad) => { lastStatus = t; $("#recStatus").textContent = t; $("#recStatus").classList.toggle("bad", !!bad); };
   const levels = () => [Number($("#recGameLvl").value) / 100, Number($("#recMicLvl").value) / 100];
+  const auto = () => $("#recAuto").checked;
+  // The chosen microphone; if none was ever chosen on this device, the DJI receiver when it is plugged in
+  const micChoice = async () => {
+    const v = $("#recMic").value || store.get("moonRecMic", "");
+    if (v) return v;
+    try { const dji = (await SessionRec.listMics()).find((m) => SessionRec.isDji(m.label)); return dji ? dji.deviceId : ""; }
+    catch (e) { return ""; }
+  };
 
   async function fillMics() {
     const sel = $("#recMic");
@@ -199,39 +199,86 @@ const SessionRec = {
       sel.appendChild(none);
       const dji = mics.find((m) => SessionRec.isDji(m.label));
       sel.value = [...sel.options].some((o) => o.value === keep) ? keep : (dji ? dji.deviceId : (mics[0] ? mics[0].deviceId : "none"));
-      $("#recDjiHint").classList.toggle("hidden", !!dji);
+      $("#recDjiHint").classList.toggle("hidden", !!dji || !mics.length);
+      $("#recNoMicHint").classList.toggle("hidden", mics.length > 0);
     } catch (e) {
-      status("Couldn't list the microphones: " + e.message, true);
+      $("#recNoMicHint").classList.remove("hidden");
     }
-  }
-
-  function showFile() {
-    $("#recFile").textContent = SessionRec.handle ? SessionRec.handle.name
-      : (SessionRec.canPickFile() ? "No file chosen yet" : "This browser will download the MP3 when you stop");
   }
 
   function paint() {
     const on = SessionRec.active;
     $("#recToggle").textContent = on ? "■ Stop recording" : "● Start recording";
     $("#recToggle").classList.toggle("on", on);
-    $("#recChoose").disabled = on; $("#recMic").disabled = on;
+    $("#recMic").disabled = on;
     $("#recBadge").classList.toggle("hidden", !on);
+    $("#recFile").textContent = on ? SessionRec.name : (SessionRec.folder || "the recordings folder on the game computer");
   }
 
   function tick() {
     if (!SessionRec.active) return;
     const s = Math.round((Date.now() - SessionRec.started) / 1000);
     $("#recBadgeTime").textContent = fmtTime(s);
-    status(`Recording… ${fmtTime(s)} · ${fmtSize(SessionRec.bytes)}`);
+    const what = { mix: "game sound + microphone", game: "game sound", mic: "microphone" }[SessionRec.part];
+    status(`Recording ${what}… ${fmtTime(s)} · ${fmtSize(SessionRec.sent)} saved`);
     const l = SessionRec.levels();
     $("#recGameMeter").style.width = `${Math.round((l.game || 0) * 100)}%`;
     $("#recMicMeter").style.width = `${Math.round((l.mic || 0) * 100)}%`;
   }
 
+  // start: from the window's button or automatically; this window records game sound only if it plays the game
+  async function startRec(why) {
+    if (SessionRec.active) return;
+    const playsGame = typeof isController === "undefined" ? true : isController;
+    try {
+      const [gameLevel, micLevel] = levels();
+      const name = await SessionRec.start({ withGame: playsGame, micId: await micChoice(), gameLevel, micLevel,
+                                            gameId: (typeof S !== "undefined" && S) ? S.game_id : undefined });
+      if (!name) { if (why === "button") status("Nothing to record here: no microphone, and another window plays the game.", true); return; }
+      timer = setInterval(tick, 200);
+      paint(); tick();
+      if (why === "auto" && typeof toast === "function") toast("● Recording started");
+    } catch (e) {
+      status("Couldn't start recording: " + e.message, true);
+      paint();
+    }
+  }
+
+  async function stopRec(why) {
+    if (!SessionRec.active) return;
+    $("#recToggle").disabled = true;
+    status("Finishing the MP3…");
+    clearInterval(timer);
+    try {
+      const r = await SessionRec.stop();
+      status(`Saved ${fmtTime(r.seconds)} (${fmtSize(r.bytes)}): ${r.name}`);
+      if (why === "auto" && typeof toast === "function") toast(`Recording saved: ${r.name}`, 5000);
+    } catch (e) { status("Stopping failed: " + e.message, true); }
+    $("#recToggle").disabled = false;
+    paint();
+  }
+
+  // Automatic: a game starts (or the page opens in the middle of one) → record; it ends or restarts → stop
+  const LIVE = ["introduction", "investigation", "final_discussion", "answer_confirmation", "nora_decision", "reveal"];
+  let lastPhase = null;
+  SessionRec.onState = (st) => {
+    if (!st) return;
+    const ph = st.phase, was = lastPhase;
+    lastPhase = ph;
+    if (!auto()) return;
+    const live = LIVE.includes(ph);
+    if (live && !SessionRec.active && (was === null || !LIVE.includes(was))) startRec("auto");
+    else if (!live && SessionRec.active && was !== null && LIVE.includes(was)) stopRec("auto");
+  };
+
   async function open() {
     $("#recModal").classList.remove("hidden");
-    showFile(); paint();
-    if (!SessionRec.active) { await fillMics(); status(""); }
+    paint();
+    if (!SessionRec.active) {
+      await fillMics();
+      if (!SessionRec.folder) { const r = await api("/api/rec/info", {}).catch(() => null); if (r) SessionRec.folder = r.folder; paint(); }
+      if (!lastStatus) status("");
+    }
   }
 
   $("#btnRecord").addEventListener("click", open);
@@ -239,6 +286,8 @@ const SessionRec = {
   $("#recClose").onclick = () => $("#recModal").classList.add("hidden");
   $("#recRefresh").onclick = fillMics;
   $("#recMic").onchange = () => store.set("moonRecMic", $("#recMic").value);
+  $("#recAuto").checked = store.get("moonRecAuto", "1") === "1";
+  $("#recAuto").onchange = () => store.set("moonRecAuto", $("#recAuto").checked ? "1" : "0");
   for (const id of ["#recGameLvl", "#recMicLvl"]) {
     const el = $(id);
     el.value = store.get("moonRec" + id.slice(4), el.value);
@@ -246,40 +295,9 @@ const SessionRec = {
     show();
     el.oninput = () => { show(); store.set("moonRec" + id.slice(4), el.value); SessionRec.setLevels(...levels()); };
   }
-  $("#recChoose").onclick = async () => {
-    try { await SessionRec.chooseFile(); showFile(); status(""); }
-    catch (e) { if (e.name !== "AbortError") status(e.message, true); }
-  };
-  SessionRec.onError = (e) => status("Writing the file failed: " + e.message + ". Stop and choose another file.", true);
-
-  $("#recToggle").onclick = async () => {
-    if (SessionRec.active) {
-      $("#recToggle").disabled = true;
-      status("Finishing the MP3…");
-      clearInterval(timer);
-      try {
-        const r = await SessionRec.stop();
-        status(r.downloaded ? `Saved ${fmtTime(r.seconds)} (${fmtSize(r.bytes)}) — downloaded as ${r.name}.`
-                            : `Saved ${fmtTime(r.seconds)} (${fmtSize(r.bytes)}) to ${r.name}.`);
-        SessionRec.handle = null;          // the next recording asks for a new file, so this one is never overwritten
-        showFile();
-      } catch (e) { status("Stopping failed: " + e.message, true); }
-      $("#recToggle").disabled = false;
-      paint();
-      return;
-    }
-    try {
-      if (!SessionRec.handle && SessionRec.canPickFile()) { await SessionRec.chooseFile(); showFile(); }
-      const [gameLevel, micLevel] = levels();
-      await SessionRec.start({ micId: $("#recMic").value, gameLevel, micLevel });
-      timer = setInterval(tick, 100);
-      paint(); tick();
-    } catch (e) {
-      if (e.name === "AbortError") return;           // the file dialog was closed
-      status(e.name === "NotAllowedError" ? "The browser wasn't allowed to use the microphone or the file." : "Couldn't start: " + e.message, true);
-      paint();
-    }
-  };
+  SessionRec.onError = () => status("The game server didn't get the last part yet; trying again…", true);
+  $("#recToggle").onclick = () => SessionRec.active ? stopRec("button") : startRec("button");
+  window.addEventListener("beforeunload", (e) => { if (SessionRec.active) { e.preventDefault(); e.returnValue = "A recording is running."; } });
   navigator.mediaDevices && navigator.mediaDevices.addEventListener &&
     navigator.mediaDevices.addEventListener("devicechange", () => { if (!SessionRec.active && !$("#recModal").classList.contains("hidden")) fillMics(); });
 })();

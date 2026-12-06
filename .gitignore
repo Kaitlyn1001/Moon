@@ -15,3 +15,8 @@ moon_game/data/*.log
 
 # Offline speech model (downloaded by moon_game/setup_voice.py)
 moon_game/models/
+
+# Session recordings (large MP3s, kept on each computer)
+recordings/
+*.mp3
+!moon_game/web/sfx/*.mp3
