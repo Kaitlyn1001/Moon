@@ -352,6 +352,17 @@ Nov 9–15 2026) so work can continue on any machine.
   "I'll ask both". Walking away before knocking → no door sound (`door_leave_unknocked`). Nora away / an offended
   resident are found out at the knock, as before.
 
+## Playing on an iPad (2026-12-06)
+- `HOST=0.0.0.0` in `moon_game/.env` lets another device on the same network open the game; the start window prints
+  the address (`http://<PC's Wi-Fi IP>:8020`). The PC keeps the bots; the iPad is screen + speaker (it claims the audio
+  as the latest window). Windows firewall must allow Python on public networks (the school Wi-Fi is "Public").
+- Voice input on the iPad needs https (Safari blocks the mic on plain http): not done yet, typing works.
+- **iPad audio**: voices and sound effects now play as Web Audio buffers (`Speech._decode` / `_playBuffer`, sfx via
+  `_sfxBuffer`), not new `<audio>` elements. iOS refused or interrupted those without a tap, and the line was then taken
+  as finished ("fast-forward"); one media element could also pause another. Pause suspends the audio engine
+  (`_ctxPaused`); any tap / click / key wakes it (`wakeAudio`, plus a silent sound on the first tap). The `<audio>`
+  path stays as a fallback. Background loops are still `<audio>` elements.
+
 ## Running
 - Mac (author's): a LaunchAgent keeps http://localhost:8020 running; restart with `moon_game/start.sh`.
 - Windows: double-click `moon_game/start_windows.bat` (needs Python 3; installs `anthropic` and `pyserial`).

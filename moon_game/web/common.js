@@ -46,11 +46,13 @@ const Speech = {
   _resumeWaiters: [],
   pause() {
     this.paused = true;
+    if (this.voice && this.ctx) { this._ctxPaused = true; this.ctx.suspend().catch(() => {}); }   // freezes the voice mid-word
     if (this.audio) { try { this.audio.pause(); } catch (e) {} }
     try { if (window.speechSynthesis) speechSynthesis.pause(); } catch (e) {}
   },
   resume() {
     this.paused = false;
+    if (this._ctxPaused && this.ctx) { this._ctxPaused = false; this.ctx.resume().catch(() => {}); }
     if (this.audio) { this.audio.play().catch(() => {}); }
     try { if (window.speechSynthesis) speechSynthesis.resume(); } catch (e) {}
     const w = this._resumeWaiters; this._resumeWaiters = [];
@@ -64,6 +66,8 @@ const Speech = {
     this.paused = false;
     const w = this._resumeWaiters; this._resumeWaiters = []; w.forEach((r) => r());
     this.job++;
+    if (this._ctxPaused && this.ctx) { this._ctxPaused = false; this.ctx.resume().catch(() => {}); }
+    if (this.voice) { const v = this.voice; this.voice = null; try { v.src.stop(); } catch (e) {} }
     if (this.audio) { try { this.audio.pause(); } catch (e) {} this.audio = null; }
     if (this.sfxAudio) { try { this.sfxAudio.pause(); } catch (e) {} this.sfxAudio = null; }
     if (this._ttsCache) this._ttsCache.clear();      // voices fetched ahead for lines that won't play now
@@ -127,6 +131,11 @@ const Speech = {
     this.ttsOk = true;
     const blob = got.blob;
     if (job !== this.job) return true;
+    // Preferred: decode and play through Web Audio (works on the iPad without a tap per line; nothing else can
+    // pause it). Falls back to an <audio> element if decoding fails or the audio engine can't be woken.
+    const buf = await this._decode(blob);
+    if (job !== this.job) return true;
+    if (buf && await this._ready()) return this._playBuffer(speaker, buf, job);
     const url = URL.createObjectURL(blob);
     const a = new Audio(url);
     this.audio = a;
@@ -164,6 +173,69 @@ const Speech = {
         done();
       });
     });
+  },
+
+  // ---- Web Audio playback (voices and sound effects)
+  async _decode(blob) {
+    try {
+      this.audioOut();
+      const ab = await blob.arrayBuffer();
+      return await new Promise((res, rej) => this.ctx.decodeAudioData(ab, res, rej));   // callback form: older Safari
+    } catch (e) { return null; }
+  },
+  // The audio engine must be running (iOS stops it when the screen locks or another app plays sound)
+  async _ready() {
+    if (!this.ctx) return false;
+    if (this.ctx.state !== "running") {
+      try { await Promise.race([this.ctx.resume(), new Promise((r) => setTimeout(r, 400))]); } catch (e) {}
+    }
+    return this.ctx.state === "running";
+  },
+  _playBuffer(speaker, buf, job) {
+    const ctx = this.ctx, out = this.audioOut();
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 512;
+    src.connect(analyser); analyser.connect(out);
+    const data = new Uint8Array(analyser.fftSize);
+    this.peak = 6;
+    return new Promise((resolve) => {
+      let raf, fin = false;
+      const tick = () => {
+        analyser.getByteTimeDomainData(data);
+        let s = 0; for (const v of data) s += (v - 128) * (v - 128);
+        const raw = Math.sqrt(s / data.length);
+        this.peak = Math.max(this.peak * 0.997, raw, 6);
+        const level = raw < 1.5 ? 0 : Math.min(100, (raw / this.peak) * 115);
+        document.dispatchEvent(new CustomEvent("mouth", { detail: { speaker, level } }));
+        this._ringLevel(speaker, level);
+        raf = requestAnimationFrame(tick);
+      };
+      const done = () => {
+        if (fin) return; fin = true;
+        cancelAnimationFrame(raf);
+        if (this.voice && this.voice.src === src) this.voice = null;
+        try { src.disconnect(); analyser.disconnect(); } catch (e) {}
+        document.dispatchEvent(new CustomEvent("mouth", { detail: { speaker, level: 0 } }));
+        this._ringLevel(speaker, 0, true);
+        resolve(true);
+      };
+      src.onended = done;
+      this.voice = { src };
+      src.start();
+      tick();
+    });
+  },
+  _sfxBuf: {},
+  async _sfxBuffer(file) {
+    if (!this._sfxBuf[file]) {
+      this._sfxBuf[file] = fetch(`/web/sfx/${file}`).then((r) => r.ok ? r.blob() : null)
+        .then((b) => b ? this._decode(b) : null).catch(() => null);
+    }
+    const buf = await this._sfxBuf[file];
+    if (!buf) delete this._sfxBuf[file];
+    return buf;
   },
 
   // How loud a partner is speaking → its NeoPixel ring; a resident (ben / iris / nora) → their LED on the
@@ -223,8 +295,26 @@ const Speech = {
   // drop the entry when door_close.mp3 arrives)
   SFX_FILE: { door_close: "door_close.wav" },
 
-  sfx(name, job = this.job) {
+  async sfx(name, job = this.job) {
     if (this.SFX[name]) this.onLine("narrator", this.SFX[name], "sfx");
+    const file = this.SFX_FILE[name] || name + ".mp3";
+    const buf = await this._sfxBuffer(file);
+    if (job !== this.job) return;
+    if (buf && await this._ready()) {
+      // Through Web Audio, like the voices (iPad); never longer than 6 s
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf; src.connect(this.audioOut());
+      this.sfxAudio = { pause: () => { try { src.stop(); } catch (e) {} } };
+      await new Promise((resolve) => {
+        let fin = false;
+        const done = () => { if (fin) return; fin = true; clearInterval(guard); resolve(); };
+        src.onended = done;
+        const deadline = Date.now() + 6000;
+        const guard = setInterval(() => { if (job !== this.job || Date.now() > deadline) { try { src.stop(); } catch (e) {} done(); } }, 150);
+        src.start();
+      });
+      return;
+    }
     return new Promise((resolve) => {
       const a = new Audio(`/web/sfx/${this.SFX_FILE[name] || name + ".mp3"}`);
       this.sfxAudio = a;
@@ -491,9 +581,21 @@ function connectEvents(handler) {
   open();
 }
 
-document.addEventListener("pointerdown", () => {
+// Any tap or click wakes the audio engine (the browser only allows sound after one; iOS also stops it when the
+// screen locks or another app plays). The first one also plays a silent sound, which older iPads need to unlock.
+// Not while the game is paused: Pause keeps the engine stopped.
+let _audioUnlocked = false;
+function wakeAudio() {
   try {
-    Speech.ctx = Speech.ctx || new (window.AudioContext || window.webkitAudioContext)();
-    if (Speech.ctx.state === "suspended") Speech.ctx.resume();
+    Speech.audioOut();
+    const ctx = Speech.ctx;
+    if (ctx.state !== "running" && !Speech._ctxPaused) ctx.resume().catch(() => {});
+    if (!_audioUnlocked) {
+      _audioUnlocked = true;
+      const s = ctx.createBufferSource();
+      s.buffer = ctx.createBuffer(1, 1, 22050);
+      s.connect(ctx.destination); s.start(0);
+    }
   } catch (e) {}
-}, { once: true });
+}
+["pointerdown", "touchend", "click", "keydown"].forEach((ev) => document.addEventListener(ev, wakeAudio, { passive: true }));
