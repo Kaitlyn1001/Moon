@@ -1111,6 +1111,17 @@ def main():
         sys.exit(1)
     bridge.start()
     print(f"Who Stole the Moon? → http://localhost:{PORT}   bot debug page → http://localhost:{PORT}/bots")
+    if HOST == "0.0.0.0":
+        # HOST=0.0.0.0 in .env: another device on the same network (an iPad) can open the game too
+        try:
+            import socket
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.connect(("8.8.8.8", 80))           # no packet is sent; this only picks the network interface
+            ip = s.getsockname()[0]
+            s.close()
+            print(f"  On an iPad on the same Wi-Fi, open: http://{ip}:{PORT}")
+        except OSError:
+            pass
     print(f"  model={D.MODEL}  claude={'on' if os.environ.get('ANTHROPIC_API_KEY') else 'OFF (template lines)'}"
           f"  elevenlabs={'on' if os.environ.get('ELEVENLABS_API_KEY') else 'OFF (browser voices)'}"
           f"  serial={'on' if bridge.available else 'pyserial missing'}")
