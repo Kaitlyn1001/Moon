@@ -292,27 +292,56 @@ function stopAmbPreview() {
   $$("[data-ambplay]").forEach((b) => b.classList.remove("on"));
 }
 
+// One card per sound (2026-12-08: a sound for every place, the bell at the Bell Tower)
+const AMB_CARDS = [
+  ["square", "Town Square", "at the Town Square (also when everyone is back)"],
+  ["bakery", "Bakery", "at the Bakery and Ben's door"],
+  ["bell_tower", "Bell Tower", "at the Bell Tower (the garden recording; the bell rings on top)"],
+  ["bell", "Bell", "rings at the Bell Tower"],
+  ["warehouse", "Repair Shop", "at the Repair Shop"],
+  ["garden", "Garden", "at the Garden and Nora's door"],
+  ["theater", "Theater", "at the Theater and Iris's door"],
+];
+function ambCardsHtml() {
+  const grid = $("#ambGrid");
+  if (!grid || grid.childElementCount) return;
+  const sl = (label, k) => `<div class="slider"><span>${label}</span><input type="range" min="0" max="300" step="5" data-ambk="${k}"><span data-ambv="${k}"></span></div>`;
+  grid.innerHTML = AMB_CARDS.map(([name, title, where]) => `
+    <div class="ambcard" data-amb="${name}">
+      <div class="npchead"><b>${title}</b><span class="small">${where}</span></div>
+      ${sl("Volume", "volume")}${sl("While someone speaks", "under_speech")}
+      ${name === "bell" ? `<div class="slider"><span>Rings every</span><input type="range" min="30" max="600" step="5" data-ambk="every" data-unit="s"><span data-ambv="every"></span></div>` : ""}
+      <div class="btnrow">${name === "bell"
+        ? `<button data-ambplay="volume">▶ Ring once</button><button data-ambplay="under_speech">▶ Ring (while speaking)</button>`
+        : `<button data-ambplay="volume">▶ Listen</button><button data-ambplay="under_speech">▶ Listen (while speaking)</button>`}</div>
+    </div>`).join("");
+}
+
 function renderAmbience() {
+  ambCardsHtml();
   $$(".ambcard").forEach((card) => {
     const name = card.dataset.amb;
-    const cur = (CFG.ambience || {})[name] || { volume: 1, under_speech: 0.4 };
+    const cur = (CFG.ambience || {})[name] || { volume: 1, under_speech: 0.4, every: 60 };
     card.querySelectorAll("[data-ambk]").forEach((input) => {
       const k = input.dataset.ambk;
+      const secs = input.dataset.unit === "s";            // the bell's interval, in seconds (not a level)
       const label = card.querySelector(`[data-ambv="${k}"]`);
-      input.value = Math.round(cur[k] * 100);
-      label.textContent = input.value + "%";
+      const show = () => { label.textContent = secs ? `${input.value} s` : input.value + "%"; };
+      input.value = secs ? (cur[k] || 60) : Math.round(cur[k] * 100);
+      show();
       input.oninput = () => {
-        label.textContent = input.value + "%";
-        if (ambPreview && ambPreview.name === name && ambPreview.key === k) ambPreview.node.set(input.value / 100);
+        show();
+        if (!secs && ambPreview && ambPreview.name === name && ambPreview.key === k) ambPreview.node.set(input.value / 100);
       };
-      input.onchange = async () => { CFG = await api("/api/botconfig", { ambience: { [name]: { [k]: input.value / 100 } } }); };
+      input.onchange = async () => { CFG = await api("/api/botconfig", { ambience: { [name]: { [k]: secs ? Number(input.value) : input.value / 100 } } }); };
     });
     card.querySelectorAll("[data-ambplay]").forEach((btn) => btn.onclick = () => {
       const k = btn.dataset.ambplay;
       const same = ambPreview && ambPreview.name === name && ambPreview.key === k;
       stopAmbPreview();
       if (same) return;                          // a second click stops it
-      const node = loopSound(name);
+      const node = loopSound(name, name !== "bell");     // the bell rings once
+      if (name === "bell") node.audio.onended = () => { if (ambPreview && ambPreview.node === node) stopAmbPreview(); };
       node.set(card.querySelector(`[data-ambk="${k}"]`).value / 100);
       node.play();
       ambPreview = { name, key: k, node };

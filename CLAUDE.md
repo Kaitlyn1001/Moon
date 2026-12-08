@@ -395,6 +395,20 @@ Nov 9–15 2026) so work can continue on any machine.
   the time leaves out the paused part.
 - iPad + DJI mic: the receiver goes in the PC; open the PC's game page first, the iPad last (the latest window plays).
 
+## Background sounds for every place (author's recordings, 2026-12-08)
+- Files in `web/sfx/` (the author had put them in `.git/`; moved and renamed): town_square, bakery, theater,
+  repair_shop (the Warehouse id), garden (also the Bell Tower's loop), bell (24 s ring), door_close.mp3 (replaces the
+  generated .wav). `common.js` `AMB_FILE` maps a sound name to its file.
+- **Where**: the place of the partner the player is with (`state.active`); the Town Square when that partner is there
+  or nobody is out; at a resident's door, the place of the door (`DOOR_PLACE`). From the end of the opening
+  (investigation) to the decision; none in the opening or the reveal. Changing place cross-fades (`game.js`
+  `ambiencePlace` / `updateAmbience`). Supersedes "loops only while a partner is out" above.
+- **Bell Tower**: garden loop with its own levels + the bell, first ring ~4 s after arriving, then every `every` s
+  (30–600, default 60; `bellTick`), not while paused; leaving fades a ring out.
+- **Bot console → Background sounds**: a card per sound (`bots.js` `AMB_CARDS`): Volume, While someone speaks, Listen;
+  the bell card also "Rings every" and "Ring once". Saved in `bot_config.json` → `ambience` (`server.AMBIENT_TRACKS`,
+  `BELL_EVERY`); the Bell Tower starts from the Garden's saved levels.
+
 ## Running
 - Mac (author's): a LaunchAgent keeps http://localhost:8020 running; restart with `moon_game/start.sh`.
 - Windows: double-click `moon_game/start_windows.bat` (needs Python 3; installs `anthropic` and `pyserial`).

@@ -75,7 +75,11 @@ DEFAULT_VOICES = {   # ElevenLabs premade voices; change them on the bot page
 # The five place lights on the npc-lights board (author, 2026-11-25): lit once that place has been searched
 PLACE_LIGHT_ORDER = ["bakery", "bell_tower", "warehouse", "garden", "theater"]
 PLACE_LED_PINS = [4, 5, 7, 8, 12, 13, 14, 15, 19, 20, 21, 22, 25, 26]     # the firmware's TEST_OK list
-AMBIENT_TRACKS = ("garden",)   # river.mp3 played at the Bridge / Small Dock, which left the map in version 3.0
+# Background sounds, one per place (2026-12-08, the author's recordings; files in web/sfx, see common.js AMB_FILE).
+# The Bell Tower plays the garden loop with its own levels, plus "bell" (one ring every `every` seconds).
+# river.mp3 played at the Bridge / Small Dock, which left the map in version 3.0.
+AMBIENT_TRACKS = ("square", "bakery", "bell_tower", "warehouse", "garden", "theater", "bell")
+BELL_EVERY = (30, 600, 60)     # seconds between rings: min, max, default
 
 
 def default_bot_config():
@@ -86,6 +90,7 @@ def default_bot_config():
                                  "style": 0.35, "speed": 1.0, "use_speaker_boost": True}} for n in C.NPC_IDS}
     # Background sounds (web/sfx/): 1.0 = the file as recorded, up to 3.0 (amplified); set in the Bot console
     cfg["ambience"] = {t: {"volume": 1.0, "under_speech": 0.4} for t in AMBIENT_TRACKS}
+    cfg["ambience"]["bell"].update(under_speech=0.6, every=BELL_EVERY[2])
     # Shaking the partner who is speaking pauses the discussion (game/hardware.py ShakeDetector)
     cfg["shake"] = dict(SHAKE_DEFAULTS)
     # place -> GPIO on the npc-lights board; default = the author's wiring (LED 1-5, 2026-11-25)
@@ -116,8 +121,11 @@ def load_bot_config():
             cfg["narrator"]["voice"].update(saved.get("narrator", {}).get("voice", {}))
             for n in C.NPC_IDS:
                 cfg["npcs"][n]["voice"].update(saved.get("npcs", {}).get(n, {}).get("voice", {}))
+            saved_amb = dict(saved.get("ambience", {}))
+            if "garden" in saved_amb and "bell_tower" not in saved_amb:
+                saved_amb["bell_tower"] = dict(saved_amb["garden"])     # same sound: start from the garden's levels
             for t in AMBIENT_TRACKS:
-                cfg["ambience"][t].update(saved.get("ambience", {}).get(t, {}))
+                cfg["ambience"][t].update(saved_amb.get(t, {}))
             cfg["shake"].update({k: v for k, v in saved.get("shake", {}).items() if k in SHAKE_DEFAULTS})
             cfg["place_leds"].update({k: int(v) for k, v in saved.get("place_leds", {}).items() if k in PLACE_LIGHT_ORDER})
             for b in C.BOT_IDS:
@@ -1050,6 +1058,8 @@ class Handler(BaseHTTPRequestHandler):
                         for k in ("volume", "under_speech"):
                             if k in patch:
                                 bot_cfg["ambience"][t][k] = round(max(0.0, min(3.0, float(patch[k]))), 2)
+                        if t == "bell" and "every" in patch:
+                            bot_cfg["ambience"]["bell"]["every"] = int(max(BELL_EVERY[0], min(BELL_EVERY[1], float(patch["every"]))))
                 if "narrator_voice" in b:
                     nv = dict(b["narrator_voice"])
                     if "voice_id" in nv:

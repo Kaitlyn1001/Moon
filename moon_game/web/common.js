@@ -291,9 +291,8 @@ const Speech = {
   // Recorded sound effects in web/sfx/, each played once; the script waits until it has finished
   // (the resident only speaks after the door has opened).
   SFX: { knock: "*knock knock knock*", door_open: "*the door opens*", door_close: "*the door closes*" },
-  // Files that aren't .mp3 (door_close.wav is a generated stand-in until the author supplies a recording;
-  // drop the entry when door_close.mp3 arrives)
-  SFX_FILE: { door_close: "door_close.wav" },
+  // Files that aren't <name>.mp3 (door_close.mp3 is the author's recording since 2026-12-08)
+  SFX_FILE: {},
 
   async sfx(name, job = this.job) {
     if (this.SFX[name]) this.onLine("narrator", this.SFX[name], "sfx");
@@ -556,9 +555,14 @@ function encodeWav(chunks, rate, outRate) {
 
 // A looping background sound whose level can go above the file's own loudness (1 = as recorded, up to 3):
 // played through a Web Audio gain, since an <audio> element's volume stops at 100%.
-function loopSound(name) {
-  const a = new Audio(`/web/sfx/${name}.mp3`);
-  a.loop = true;
+// Background sound name (a place, or "bell") → its file in web/sfx/ (the author's recordings, 2026-12-08).
+// The Bell Tower plays the garden recording (with its own levels) and the bell on top.
+const AMB_FILE = { square: "town_square", bakery: "bakery", bell_tower: "garden", warehouse: "repair_shop",
+                   garden: "garden", theater: "theater", bell: "bell" };
+
+function loopSound(name, loop = true) {
+  const a = new Audio(`/web/sfx/${AMB_FILE[name] || name}.mp3`);
+  a.loop = loop;
   const node = { audio: a, gain: null, level: 0 };
   try {
     const out = Speech.audioOut();

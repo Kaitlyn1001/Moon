@@ -140,17 +140,26 @@ function setScene() {
 }
 
 // ------------------------------------------------------------------ background sounds
-// While the partner is out with the player at one of these places, its sound loops; it fades out when
-// they come back to the square. Levels (normal, and while someone speaks) are set in the Bot console →
-// Background sounds; the player's recording always silences it.
-const AMBIENT = { garden: "garden" };
-const amb = { name: null, cur: null, fading: [], target: 0,
-              cfg: { garden: { volume: 1, under_speech: 0.4 } } };
+// The place where the player is (with the partner they're with; the Town Square when that partner is back
+// there or nobody is out) has its sound looping; changing place cross-fades. At a resident's door: the sound of
+// the place the door is at. At the Bell Tower the bell rings on top every N seconds. From the end of the opening
+// to the end of the game. Levels (normal, and while someone speaks) and the bell's interval are set in the Bot
+// console → Background sounds; the player's voice input always silences them. (2026-12-08: one sound per place.)
+const DOOR_PLACE = { door_ben: "bakery", door_iris: "theater", door_nora: "garden" };
+const amb = { name: null, cur: null, fading: [], target: 0, cfg: {},
+              bell: null, bellNext: 0, bellTarget: 0 };
+
+function ambiencePlace() {
+  if (!S || !isController || !["investigation", "final_discussion", "answer_confirmation", "nora_decision"].includes(S.phase)) return null;
+  const b = S.active && S.bots[S.active] ? S.bots[S.active] : null;
+  let loc = (b && b.location) || "square";
+  if (S.visit && S.visit.npc && S.visit.door) loc = S.visit.door;
+  loc = DOOR_PLACE[loc] || loc;
+  return AMB_FILE[loc] && loc !== "bell" ? loc : "square";
+}
 
 function updateAmbience() {
-  let want = null;
-  if (S && isController && ["investigation", "final_discussion"].includes(S.phase) && S.away_bot)
-    want = AMBIENT[S.bots[S.away_bot].location] || null;
+  const want = ambiencePlace();
   if (want !== amb.name) {
     if (amb.cur) amb.fading.push(amb.cur);
     amb.cur = null;
@@ -160,12 +169,32 @@ function updateAmbience() {
       amb.cur.play();                    // blocked until the page has been clicked once: retried below
     }
   }
-  const c = amb.cfg[amb.name] || { volume: 0, under_speech: 0 };
-  amb.target = Recorder.active ? 0 : (Speech.speaking ? c.under_speech : c.volume);
+  const lvl = (c) => (c ? (Recorder.active ? 0 : (Speech.speaking ? c.under_speech : c.volume)) : 0);
+  amb.target = lvl(amb.cfg[amb.name] || { volume: 1, under_speech: 0.4 });
+  amb.bellTarget = lvl(amb.cfg.bell || { volume: 1, under_speech: 0.6 });
+  if (amb.name === "bell_tower") { if (!amb.bellNext) amb.bellNext = Date.now() + 4000; }   // first ring soon after arriving
+  else amb.bellNext = 0;
+}
+
+// The bell: one ring every `every` seconds while the player is at the Bell Tower; leaving fades a ring out
+function bellTick(now) {
+  if (amb.bellNext && now >= amb.bellNext && !Speech.paused) {
+    if (amb.bell) amb.fading.push(amb.bell);
+    amb.bell = loopSound("bell", false);
+    amb.bell.set(amb.bellTarget);
+    amb.bell.play();
+    amb.bellNext = now + ((amb.cfg.bell && amb.cfg.bell.every) || 60) * 1000;
+  }
+  if (amb.bell) {
+    if (!amb.bellNext) { amb.fading.push(amb.bell); amb.bell = null; }
+    else if (amb.bell.audio.ended) amb.bell = null;
+    else amb.bell.set(amb.bellTarget);
+  }
 }
 
 setInterval(() => {                     // gentle fades (about a second from silent to full)
   const step = 0.05;
+  bellTick(Date.now());
   if (amb.cur) amb.cur.set(Math.max(0, amb.cur.level + Math.max(-step, Math.min(step, amb.target - amb.cur.level))));
   amb.fading = amb.fading.filter((n) => {
     n.set(Math.max(0, n.level - step));

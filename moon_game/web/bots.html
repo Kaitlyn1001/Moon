@@ -69,7 +69,11 @@
   .ambgrid { display:grid; grid-template-columns: repeat(2, minmax(260px, 1fr)); gap:14px; }
   @media (max-width: 760px) { .ambgrid { grid-template-columns: 1fr; } }
   .ambcard { border:1px solid var(--line); border-top:3px solid #6aa84f; border-radius:14px; padding:14px; background:var(--night2); display:grid; gap:8px; }
-  .ambcard[data-amb="river"] { border-top-color:#3b8fd6; }
+  .ambcard[data-amb="square"] { border-top-color:#c9a227; }
+  .ambcard[data-amb="bakery"] { border-top-color:#d9822b; }
+  .ambcard[data-amb="bell_tower"], .ambcard[data-amb="bell"] { border-top-color:#8e7cc3; }
+  .ambcard[data-amb="warehouse"] { border-top-color:#7f8c8d; }
+  .ambcard[data-amb="theater"] { border-top-color:#c0392b; }
   .ambcard .slider { grid-template-columns: 140px 1fr 46px; }
   .ambcard button.on { outline:2px solid var(--gold); }
   .shkgrid { display:grid; grid-template-columns: minmax(280px, 1fr) minmax(240px, 1fr); gap:18px; margin-top:8px; }
@@ -125,16 +129,9 @@
     <p class="small">During a game the light of every searched place stays on; a new game turns them all off.</p>
   </section>
   <section class="panel">
-    <h2>Background sounds <span class="sub">play while a partner is out with you at these places</span></h2>
-    <div class="ambgrid">
-      <div class="ambcard" data-amb="garden">
-        <div class="npchead"><b>Garden</b><span class="small">at the Garden</span></div>
-        <div class="slider"><span>Volume</span><input type="range" min="0" max="300" step="5" data-ambk="volume"><span data-ambv="volume"></span></div>
-        <div class="slider"><span>While someone speaks</span><input type="range" min="0" max="300" step="5" data-ambk="under_speech"><span data-ambv="under_speech"></span></div>
-        <div class="btnrow"><button data-ambplay="volume">▶ Listen</button><button data-ambplay="under_speech">▶ Listen (while speaking)</button></div>
-      </div>
-    </div>
-    <p class="small">100% = the sound file as recorded; above 100% amplifies it. Changes are saved at once and the game uses them straight away. The knock and the door opening always play at full volume. While you are recording your voice, background sounds are silent.</p>
+    <h2>Background sounds <span class="sub">each place has its own; it plays where you are with a partner (the Town Square when everyone is back)</span></h2>
+    <div class="ambgrid" id="ambGrid"></div>
+    <p class="small">100% = the sound file as recorded; above 100% amplifies it. Changes are saved at once and the game uses them straight away. At a resident's door you hear the place the door is at. The knock, the door opening and the door closing always play at full volume. While you are speaking to the game (mic), background sounds are silent.</p>
   </section>
   <section class="panel">
     <h2>Shake to wake <span class="sub">shake a partner out investigating to go back to it; shake one at the square to wake everyone there</span></h2>
