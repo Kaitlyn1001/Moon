@@ -683,6 +683,19 @@ class Handler(BaseHTTPRequestHandler):
             return self._static("index.html")
         if path in ("/bots", "/bots.html"):
             return self._static("bots.html")
+        if path in ("/ca", "/ca.cer"):
+            # The game's own certificate authority, for the iPad to install and trust once (https → microphone)
+            import https_cert
+            self.send_response(200)
+            body = https_cert.ca_der()
+            self.send_header("Content-Type", "application/x-x509-ca-cert")
+            self.send_header("Content-Disposition", 'attachment; filename="WhoStoleTheMoon-CA.cer"')
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if path == "/ipad":
+            return self._send(200, ipad_page(), "text/html; charset=utf-8")
         if path.startswith("/web/"):
             return self._static(path[5:])
         if path == "/api/state":
@@ -1157,6 +1170,76 @@ class GameHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
 
 
+class GameHTTPSServer(GameHTTPServer):
+    """The same game over https (for the iPad: Safari allows the microphone only on https pages)."""
+    ssl_ctx = None
+
+    def get_request(self):
+        sock, addr = self.socket.accept()
+        # The TLS handshake happens in the request's own thread (finish_request), so a slow device never blocks
+        return self.ssl_ctx.wrap_socket(sock, server_side=True, do_handshake_on_connect=False), addr
+
+    def finish_request(self, request, client_address):
+        try:
+            request.settimeout(15)
+            request.do_handshake()
+            request.settimeout(None)
+        except (OSError, ValueError):
+            return                      # e.g. the iPad doesn't trust the certificate yet: it shows its own warning
+        super().finish_request(request, client_address)
+
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], (OSError, ValueError)):
+            super().handle_error(request, client_address)
+
+
+HTTPS_PORT = int(os.environ.get("HTTPS_PORT", "8443"))
+_https_ok = False
+
+
+def start_https():
+    """https on HTTPS_PORT next to http (only when other devices may connect: HOST=0.0.0.0)."""
+    global _https_ok
+    try:
+        import https_cert
+        ctx, _ips = https_cert.server_context()
+        srv = GameHTTPSServer((HOST, HTTPS_PORT), Handler)
+        srv.ssl_ctx = ctx
+    except Exception as e:      # never stop the game for this
+        print(f"  (https for the iPad is off: {e})")
+        return None
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    _https_ok = True
+    return srv
+
+
+def ipad_page():
+    import https_cert
+    ip = https_cert.main_ip()
+    url = f"https://{ip}:{HTTPS_PORT}"
+    ok = "" if _https_ok else "<p class='bad'>https is not running on the game computer (see its start window).</p>"
+    return f"""<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Play on the iPad</title><style>
+body{{font:18px/1.5 -apple-system,system-ui,sans-serif;max-width:640px;margin:24px auto;padding:0 18px;color:#3a2f2d;background:#f6efe6}}
+h1{{font-size:26px}} li{{margin:10px 0}} a.btn{{display:inline-block;background:#6b4f9e;color:#fff;padding:12px 18px;border-radius:12px;
+text-decoration:none;font-weight:700;margin:6px 0}} code{{background:#fff;padding:2px 6px;border-radius:6px}} .bad{{color:#b3261e;font-weight:700}}
+.small{{font-size:15px;color:#6a5d5a}}</style></head><body>
+<h1>Who Stole the Moon? on the iPad</h1>{ok}
+<p>The microphone works only on the secure (https) address. The iPad must trust the game's certificate once:</p>
+<ol>
+<li><a class="btn" href="/ca.cer">1. Download the game certificate</a><br>
+<span class="small">Tap <b>Allow</b>, then <b>Close</b>.</span></li>
+<li>Open <b>Settings</b> → <b>Profile Downloaded</b> (at the top) → <b>Install</b> → enter the iPad passcode → <b>Install</b> → <b>Done</b>.</li>
+<li>Open <b>Settings → General → About → Certificate Trust Settings</b> and turn on
+<b>{https_cert.CA_NAME}</b> → <b>Continue</b>.</li>
+<li><a class="btn" href="{url}">4. Open the game (secure)</a><br><span class="small">{url} — add it to the Home Screen or bookmark it.
+When the game asks for the microphone, tap <b>Allow</b>.</span></li>
+</ol>
+<p class="small">Steps 1–3 are needed only once per iPad. If the school Wi-Fi gives the computer a new address, the start window
+shows the new one; the iPad keeps trusting the game.</p>
+</body></html>"""
+
+
 def main():
     try:   # Windows consoles may not be UTF-8; never crash on a printed symbol
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -1173,15 +1256,13 @@ def main():
     print(f"Who Stole the Moon? → http://localhost:{PORT}   bot debug page → http://localhost:{PORT}/bots")
     if HOST == "0.0.0.0":
         # HOST=0.0.0.0 in .env: another device on the same network (an iPad) can open the game too
-        try:
-            import socket
-            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            s.connect(("8.8.8.8", 80))           # no packet is sent; this only picks the network interface
-            ip = s.getsockname()[0]
-            s.close()
+        import https_cert
+        ip = https_cert.main_ip()
+        if start_https():
+            print(f"  On the iPad (same Wi-Fi), play at: https://{ip}:{HTTPS_PORT}   (microphone works there)")
+            print(f"  First time on an iPad: open http://{ip}:{PORT}/ipad and follow the 4 steps")
+        else:
             print(f"  On an iPad on the same Wi-Fi, open: http://{ip}:{PORT}")
-        except OSError:
-            pass
     print(f"  model={D.MODEL}  claude={'on' if os.environ.get('ANTHROPIC_API_KEY') else 'OFF (template lines)'}"
           f"  elevenlabs={'on' if os.environ.get('ELEVENLABS_API_KEY') else 'OFF (browser voices)'}"
           f"  serial={'on' if bridge.available else 'pyserial missing'}")

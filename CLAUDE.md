@@ -356,7 +356,15 @@ Nov 9–15 2026) so work can continue on any machine.
 - `HOST=0.0.0.0` in `moon_game/.env` lets another device on the same network open the game; the start window prints
   the address (`http://<PC's Wi-Fi IP>:8020`). The PC keeps the bots; the iPad is screen + speaker (it claims the audio
   as the latest window). Windows firewall must allow Python on public networks (the school Wi-Fi is "Public").
-- Voice input on the iPad needs https (Safari blocks the mic on plain http): not done yet, typing works.
+- **https for the iPad (2026-12-08)**: with HOST=0.0.0.0 the server also serves the game on **https://<PC's IP>:8443**
+  (`HTTPS_PORT`; `server.start_https`, `GameHTTPSServer`: TLS handshake in each request's thread). Safari allows the
+  microphone only there (voice input via `/api/stt`, the recorder's mic). Certificates by `moon_game/https_cert.py`,
+  pure Python (no openssl / `cryptography` on the PC): a private CA made once (`data/https/moon-ca.*`, gitignored; its
+  key must never leave the PC) and a server certificate for the PC's current addresses, remade when they change (school
+  Wi-Fi), ≤397 days, serverAuth EKU, IP SANs (iOS rules). Each iPad trusts the CA once: `http://<IP>:8020/ipad` lists
+  the steps (`/ca.cer` → install the profile → Settings → General → About → Certificate Trust Settings → on).
+  On plain http the mic button says where to go (`Recorder._startServer`, `isSecureContext`). Verified with OpenSSL
+  (chain + IP) and the page / API / SSE over https on the test copy; not yet on the real iPad.
 - **iPad audio**: voices and sound effects now play as Web Audio buffers (`Speech._decode` / `_playBuffer`, sfx via
   `_sfxBuffer`), not new `<audio>` elements. iOS refused or interrupted those without a tap, and the line was then taken
   as finished ("fast-forward"); one media element could also pause another. Pause suspends the audio engine

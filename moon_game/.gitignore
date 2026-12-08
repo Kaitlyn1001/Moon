@@ -6,3 +6,4 @@ data/game_state.json
 data/logs/
 data/*.log
 models/
+data/https/

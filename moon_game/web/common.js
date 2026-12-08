@@ -467,6 +467,10 @@ const Recorder = {
 
   async _startServer() {
     let stream;
+    if (!window.isSecureContext) {      // plain http on another device (the iPad): no microphone allowed there
+      this.onState(false, "", `The microphone only works on the game's secure address. Open http://${location.hostname}:${location.port || 80}/ipad on this device and follow the steps.`);
+      return false;
+    }
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     } catch (e) {

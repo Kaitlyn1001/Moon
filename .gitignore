@@ -20,3 +20,6 @@ moon_game/models/
 recordings/
 *.mp3
 !moon_game/web/sfx/*.mp3
+
+# HTTPS for the iPad: the game's private certificate authority (its key must never leave this computer)
+moon_game/data/https/
