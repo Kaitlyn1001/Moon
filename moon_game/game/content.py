@@ -491,7 +491,7 @@ NARRATION = {
         "opening": "Welcome to the Moon Festival. Last night, at half past eight, people in the town square noticed the golden moon lantern was gone. At nine, someone called us.",
         # 2026-11-25: said as its own line; the picture turns from the night square to the morning square here
         "opening_morning": "It was too dark to search, so we've come to investigate this morning, and the festival starts tonight. You'll lead three investigation partners, and the Town Square is your base. Up to two partners can be out investigating at once, and you go along with one of them at a time. Time is short: the festival begins tonight. In the end, tell me who moved the lantern.",
-        "ask_name": "And you, our lead investigator: what should the team call you? You can type it on the screen, or hold down the Space bar while you say it. That's how you talk to the team all game.",
+        "ask_name": "And you, our lead investigator: what should the team call you? Tap the microphone and say it, or type it on the screen. That's how you talk to the team all game.",
         "welcome_named": "Welcome to the team, {name}.",
         "welcome_anon": "Welcome to the team, investigator.",
         # Placement practice, said by the Detective (fixed lines; author, 2026-11-24)

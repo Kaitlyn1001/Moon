@@ -297,6 +297,18 @@ const Speech = {
   // Files that aren't <name>.mp3 (door_close.mp3 is the author's recording since 2026-12-08)
   SFX_FILE: {},
 
+  // A short interface sound (web/sfx/<name>.wav, e.g. mic_on / mic_off), played at once, not waited for
+  async blip(name) {
+    try {
+      this.audioOut();
+      const buf = await this._sfxBuffer(name + ".wav");
+      if (!buf || !this.ctx || this._ctxPaused) return;
+      if (this.ctx.state === "suspended") this.ctx.resume().catch(() => {});
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf; src.connect(this.audioOut()); src.start();
+    } catch (e) {}
+  },
+
   async sfx(name, job = this.job) {
     if (this.SFX[name]) this.onLine("narrator", this.SFX[name], "sfx");
     const file = this.SFX_FILE[name] || name + ".mp3";
@@ -526,7 +538,8 @@ const Recorder = {
       // End of speech: louder than the room's own noise (measured in the first half second), then quiet again
       if (now - t0 < 500) noise = noise === null ? rms : Math.min(noise, rms);
       // (capped: if the player starts talking at once, the "room noise" sample is their voice)
-      if (rms > Math.max(0.02, Math.min((noise || 0) * 4, 0.05))) { spoke = true; lastLoud = now; }
+      // (not in the first 0.3 s: the start sound, mic_on, may still be heard)
+      if (now - t0 > 300 && rms > Math.max(0.02, Math.min((noise || 0) * 4, 0.05))) { spoke = true; lastLoud = now; }
       if (this.autoStop && ((spoke && now - lastLoud > 1500) || (!spoke && now - t0 > 8000) || now - t0 > 30000)) {
         this.stop();
         return;

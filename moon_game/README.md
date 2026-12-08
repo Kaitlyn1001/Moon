@@ -120,8 +120,8 @@ console under ⚙ API keys (written only to the local `.env`).
   "Continue discussion", or set a partner down somewhere to go on. Clues, positions and trips never change, and
   cards always work. Calibrate in Bot console → Shake to interrupt (live motion bars per bot). The screen's
   Stop & pause button does the same.
-- **Hold Space to talk**: recording starts when Space goes down and stops when it's released (the mic button
-  still works). Space in a text box is just a space.
+- **Tap the microphone to talk** (the big round button right of Send): listening ends by itself when you stop
+  talking, or at a second tap; a short sound marks the start and the end. (Hold Space was removed: the game is played on an iPad.)
 - **Voice input runs on this computer.** Run `python setup_voice.py` once per computer: it installs `vosk`
   and downloads its small English model (~40 MB) into `models/` (not in git). The page then records plain WAV
   (with a live mic-level meter) and the server turns it into text offline in about a second. Without it the
@@ -212,7 +212,7 @@ console under ⚙ API keys (written only to the local `.env`).
   The "Five places lie around the square..." line moved into the rules at the start.
 
 ## Author's playtest points (2026-11-24, fifth round)
-- The name question also says how to talk all game: type on the screen, or hold the Space bar.
+- The name question also says how to talk all game: tap the microphone, or type on the screen.
 - The bar above the chat starts with what to do right now (`game.js` `currentStep`): Listening / Team talk / Your move /
   At the door / Time's up / Decide.
 - "I ask one and you ask one" is "one each" (`dialogue.VISIT_CHOICE`; it was read as "you ask both").

@@ -49,7 +49,7 @@
       <div class="banner hidden" id="setup"><button class="primary" id="btnStart">Start</button></div>
       <div class="banner hidden" id="updatedBanner"><span><b>The case has been updated.</b> Your previous game was cleared so old and new clues don't mix. Your bots and map cards are still set up. Put the partners on the Town Square and press Start for a new game.</span></div>
       <div class="banner hidden" id="practiceBanner"><span id="practiceText"></span><button id="practiceSkip">Skip practice</button></div>
-      <div class="banner hidden" id="nameBanner"><span><b>Introduce yourself.</b> Say your name (tap 🎙 or hold Space) or type it.</span>
+      <div class="banner hidden" id="nameBanner"><span><b>Introduce yourself.</b> Tap 🎙 and say your name, or type it.</span>
         <button class="mic nameMic" id="nameRec" title="Tap and say your name" aria-label="Say your name">🎙</button>
         <input type="text" id="nameInput" placeholder="Your name" size="16">
         <button class="primary" id="nameOk">OK</button><button id="nameSkip">Skip</button></div>
@@ -69,8 +69,8 @@
       <div class="banner hidden" id="restored"></div>
       <div class="banner hidden" id="reportingHint"><span><b>Listen…</b> a partner is reporting what they found. Wait until they finish before you move anyone else.</span></div>
       <div class="banner hidden" id="firstMoveHint"><span>The Town Square is your base. Pick a partner up and set them down at a place to search it. From there they can walk on along the roads. Up to <b>two</b> partners can be out at once; you're with one at a time, and <b>shaking</b> the other one takes you back to it (shake a partner at the square to wake the team there). Tired partners rest where they are. Set anyone back on the <b>Town Square</b> to talk it over with the team.</span></div>
-      <div class="banner hidden" id="huddleBanner"><span><b>Your turn.</b> The team is waiting for you: hold Space (or the mic) and say it, or type below.</span><button id="huddleSkip">Skip</button></div>
-      <div class="banner hidden" id="pausedTalkBanner"><span><b>Discussion paused.</b> Your turn: ask something (hold Space or type), or let them carry on.</span><button id="btnContinue">Continue discussion</button></div>
+      <div class="banner hidden" id="huddleBanner"><span><b>Your turn.</b> The team is waiting for you: tap the microphone and say it, or type below.</span><button id="huddleSkip">Skip</button></div>
+      <div class="banner hidden" id="pausedTalkBanner"><span><b>Discussion paused.</b> Your turn: ask something (tap the microphone or type), or let them carry on.</span><button id="btnContinue">Continue discussion</button></div>
       <div class="banner hidden" id="thinkingBanner"><span id="thinkingText">Thinking…</span></div>
       <div class="banner hidden" id="visitBanner"><span id="visitText"></span>
         <span id="visitChoice" class="hidden"><button data-vchoice="player">I'll ask both</button><button data-vchoice="each">One each</button><button data-vchoice="partner">You ask both</button></span>
@@ -81,13 +81,14 @@
     <div class="interim" id="interim"></div>
     <div class="askrow">
       <div class="pill">
-        <button class="mic" id="btnRec" title="Tap and talk (it stops when you stop talking), or press and hold; on a keyboard, hold Space" aria-label="Talk">
-          <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor"><path d="M12 14.5a3.5 3.5 0 0 0 3.5-3.5V5a3.5 3.5 0 1 0-7 0v6a3.5 3.5 0 0 0 3.5 3.5z"/><path d="M18 11a1 1 0 1 0-2 0 4 4 0 0 1-8 0 1 1 0 1 0-2 0 6 6 0 0 0 5 5.91V19H9a1 1 0 1 0 0 2h6a1 1 0 1 0 0-2h-2v-2.09A6 6 0 0 0 18 11z"/></svg>
-        </button>
         <select id="askTarget" title="Who you are asking"></select>
-        <input type="text" id="txt" placeholder="Hold Space to talk, or type here…">
+        <input type="text" id="txt" placeholder="Tap the microphone to talk, or type here…">
       </div>
       <button class="send" id="btnSend">Send</button>
+      <!-- The big microphone (iPad only, 2026-12-08): tap, talk; it stops when you stop talking (or tap again) -->
+      <button class="mic micBig" id="btnRec" title="Tap and talk (it stops when you stop talking, or tap again)" aria-label="Talk">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 14.5a3.5 3.5 0 0 0 3.5-3.5V5a3.5 3.5 0 1 0-7 0v6a3.5 3.5 0 0 0 3.5 3.5z"/><path d="M18 11a1 1 0 1 0-2 0 4 4 0 0 1-8 0 1 1 0 1 0-2 0 6 6 0 0 0 5 5.91V19H9a1 1 0 1 0 0 2h6a1 1 0 1 0 0-2h-2v-2.09A6 6 0 0 0 18 11z"/></svg>
+      </button>
     </div>
   </section>
 
@@ -206,7 +207,7 @@
 <!-- Record the session: game sound + microphone (e.g. DJI Mic 3) into one MP3 file (session_recorder.js) -->
 <div class="modal hidden" id="recModal"><div class="box recBox">
   <h2>Record session audio</h2>
-  <p class="small">One MP3 per game, saved on the game computer: the game's voices, sound effects and background sounds (taken straight from the game, not through a microphone), plus your voice only while you talk to the game (hold Space or the mic button). The microphone below is also the one used for talking.</p>
+  <p class="small">One MP3 per game, saved on the game computer: the game's voices, sound effects and background sounds (taken straight from the game, not through a microphone), plus your voice only while you talk to the game (the microphone button). The microphone below is also the one used for talking.</p>
   <label class="recRow recAutoRow"><input type="checkbox" id="recAuto" checked> Record automatically: start when a game starts, stop when it ends</label>
   <div class="recRow"><span class="recLabel">Saved in</span><span class="recFile" id="recFile">the recordings folder on the game computer</span></div>
   <div class="recRow"><span class="recLabel">Microphone</span><select id="recMic"></select><button id="recRefresh" title="Look for microphones again">↻</button></div>

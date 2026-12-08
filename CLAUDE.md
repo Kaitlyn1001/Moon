@@ -118,7 +118,11 @@ Nov 9–15 2026) so work can continue on any machine.
   the same. Simulated tests pass; NOT yet tested on the real bots (they were unplugged), and esp32-4
   (Caretaker) has no working IMU, so it can't be shaken until that sensor is fixed.
 - After Nora's "gone out of town" note the partner says a fixed line in their own voice: back to the square.
-- Hold **Space** to talk (released = done), or click the mic. Not while typing in a text box.
+- **Talk by tapping the big microphone** (2026-12-08, the game is now played only on the iPad; hold Space was removed):
+  a round button (`.micBig`, `#btnRec`) right of Send; a tap listens until the player stops talking (or a second
+  tap), press-and-hold = release ends it. `mic_on.wav` / `mic_off.wav` (`web/sfx/`, generated stand-ins; the author
+  may replace them) play when listening starts / ends (`Speech.blip`, from `Recorder.onState`); the first 0.3 s of
+  listening don't count as speech (the start sound). Typing stays as a backup. The `client_key` log is gone.
 - The page prepares up to 3 lines ahead (in order) and fetches each line's ElevenLabs voice as soon as its
   text arrives (`Speech.run`, `LOOKAHEAD`); Claude calls give up after 4 s to connect / 15 s to reply, one retry.
   Each call's latency is logged (`llm_usage.ms`). A 47 s stall on 2026-11-17 was the PC's network, not the game.
@@ -374,11 +378,8 @@ Nov 9–15 2026) so work can continue on any machine.
   listening **waits** instead of being skipped. Typing (name or question) cancels listening (`Recorder.cancel`).
   The voice input uses the game's own audio engine (`Speech.ctx`): a new AudioContext made after the tap's
   `await` stayed suspended on the iPad, so nothing was heard. `stt_request` is logged per voice request.
-  Holding Space in an EMPTY question / name box also talks (iPad keyboard: the cursor stays in the box).
-  **Space works like the mic buttons** (2026-12-08, iPad keyboard did nothing): held > 0.6 s = talk until released; a
-  short press = listen until the player stops talking (autoStop) or a second press (ignored within 1 s: iPad key repeat
-  may arrive as new presses). Space is matched by code / key / keyCode; no longer limited to the controller window.
-  The first 16 Space key events per page are logged as `client_key` (`/api/client_log`) to see what a keyboard sends.
+  Space on the iPad's keyboard never worked; Space was then removed altogether (see "Talk by tapping the big
+  microphone"). `/api/client_log` (small page diagnostics into the game log) is still there, unused.
 - **Who answers at the square (2026-12-08)**: `server.make_ask_script` picks the answering partner and the chimes only
   from partners standing at the square when the player is there (`here`); naming one who is out ("the Detective is
   resting at the Garden") no longer makes it answer from there. With a partner out with the player, only it answers.

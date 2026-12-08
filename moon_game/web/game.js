@@ -253,7 +253,7 @@ function render() {
   else if (v) $("#visitText").innerHTML = `<b>At ${esc(v.npc_name)}'s door with ${esc(speakerName(v.bot_id))}.</b> Ask ${esc(v.npc_name)} below — ${v.questions_left} question${v.questions_left === 1 ? "" : "s"} left. Stuck? Ask ${esc(speakerName(v.bot_id))} to ask one ("you ask ${esc(v.npc_name)}"), or start with a partner's name to talk to them instead.`;
   $("#visitChoice").classList.toggle("hidden", !(v && !v.choice && !runningScript));
   $("#askTarget").classList.toggle("hidden", !!v);
-  $("#txt").placeholder = v ? `Hold Space to ask ${v.npc_name}, or type here…` : "Hold Space to talk, or type a question here…";
+  $("#txt").placeholder = v ? `Tap the microphone to ask ${v.npc_name}, or type here…` : "Tap the microphone to talk, or type here…";
   $("#btnSubmit").disabled = !S.can_submit || S.reporting;
   $("#btnSubmit").textContent = ACCUSE_LABEL[S.accuse_mode] || "Submit conclusion";
   $("#btnSubmit").title = S.accuse_mode === "none" ? "You've used your one early accusation. Find the remaining clues; then the team will ask for your final accusation." : "";
@@ -362,9 +362,9 @@ function currentStep() {
   if (runningScript || asking) return ["Listening…", "a partner is talking. Wait until they finish."];
   if (S.visit) {
     if (!S.visit.choice) return ["At the door:", `tell ${speakerName(S.visit.bot_id)} who asks ${S.visit.npc_name} the two questions.`];
-    return ["At the door:", `ask ${S.visit.npc_name} your question (hold Space or type).`];
+    return ["At the door:", `ask ${S.visit.npc_name} your question (tap the microphone or type).`];
   }
-  if (S.huddle_wait) return ["Team talk:", "the team is waiting for you. Say what you think (hold Space or type), or press Skip."];
+  if (S.huddle_wait) return ["Team talk:", "the team is waiting for you. Say what you think (tap the microphone or type), or press Skip."];
   if (S.phase === "final_discussion") return ["Decide:", "talk it over, then press Submit conclusion."];
   if (S.time_up) return ["Time's up:", "do one last thing here if you must, then bring everyone back to the Town Square."];
   if (S.active) return ["Your move:", "talk with your partner, walk on along a road, knock on a door here, or come back to the Town Square."];
@@ -721,7 +721,9 @@ async function ask(text, botId) {
 }
 
 Recorder.onInterim = (t) => { $(recTarget === "answer" ? "#ansInterim" : "#interim").textContent = t; };
+let micBeeped = false;        // a short sound when listening starts and when it ends
 Recorder.onState = (on, finalText, reason) => {
+  if (!!on !== micBeeped) { micBeeped = !!on; Speech.blip(on ? "mic_on" : "mic_off"); }
   render();
   if (on) return;
   $(recTarget === "answer" ? "#ansInterim" : "#interim").textContent = "";
@@ -746,8 +748,8 @@ async function toggleRec(target, botOverride, opts = {}) {
   render();
 }
 
-// The mic buttons (the iPad has no Space bar): a tap starts listening, which ends by itself when the player stops
-// talking (or at a second tap); pressing and holding works like Space (release = done).
+// The mic buttons (the only way to talk on the iPad): a tap starts listening, which ends by itself when the player
+// stops talking (or at a second tap); pressing and holding also works (release = done).
 function micButton(el, target) {
   let downAt = 0, holdTimer = null, mine = false;
   el.onclick = (e) => e.preventDefault();
@@ -767,54 +769,7 @@ function micButton(el, target) {
   el.addEventListener("pointercancel", up);
 }
 
-// Space to talk, like the mic buttons: held = talk until released; a short press = listen until the player stops
-// talking (or a second press). The short-press mode is what makes it work on an iPad keyboard, which may send the
-// key-up at once while the key is still held (2026-12-08). (Not while typing in a text box: Space is a space.)
-let spaceHeld = false, spaceDownAt = 0, spaceLastEvt = 0, spaceHoldTimer = null;
-const typingIn = (el) => el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
-// Space in an EMPTY question / name box talks too (on the iPad with a keyboard the cursor stays in the box after a tap,
-// so Space only typed spaces, 2026-12-08); with text in the box, Space is a space.
-const emptyTalkBox = (el) => el && ["txt", "nameInput"].includes(el.id) && !el.value;
-const isSpaceKey = (e) => e.code === "Space" || e.key === " " || e.key === "Spacebar" || e.keyCode === 32;
-// Diagnostics: the first Space key events of each page go to the game log (client_key), to see what an iPad sends.
-let keyLogLeft = 16;
-function logKey(e, note) {
-  if (keyLogLeft <= 0) return;
-  keyLogLeft--;
-  const t = e.target || {};
-  api("/api/client_log", { event: "key", info: { type: e.type, key: e.key, code: e.code, keyCode: e.keyCode,
-    repeat: e.repeat, target: (t.id || t.tagName || "?"), note: note || "", rec: Recorder.active,
-    ua: /iPad|Macintosh.*Mobile|iPhone/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1) ? "touch" : "desk" } }).catch(() => {});
-}
-document.addEventListener("keydown", async (e) => {
-  if (!isSpaceKey(e)) return;
-  if (typingIn(e.target) && !emptyTalkBox(e.target)) { logKey(e, "typing"); return; }
-  e.preventDefault();                    // no page scroll, no "click" on a focused button
-  const now = Date.now(), quick = now - spaceLastEvt < 200;    // key repeat (some keyboards send it as new presses)
-  spaceLastEvt = now;
-  if (e.repeat || spaceHeld || quick) return;
-  logKey(e);
-  if (document.activeElement && document.activeElement.tagName === "BUTTON") document.activeElement.blur();
-  if (!S) return;
-  // A second press = done (not within 1 s of the first: an iPad's key repeat starts ~0.5 s in)
-  if (Recorder.active) { if (now - spaceDownAt > 1000) Recorder.stop(); return; }
-  spaceHeld = true; spaceDownAt = now;
-  clearTimeout(spaceHoldTimer);
-  spaceHoldTimer = setTimeout(() => { if (spaceHeld && Recorder.active) Recorder.autoStop = false; }, 600);
-  await toggleRec(S.phase === "answer_confirmation" ? "answer" : "ask", null, { autoStop: true });
-  if (spaceHeld && Date.now() - spaceDownAt > 600 && Recorder.active) Recorder.autoStop = false;   // still held
-});
-document.addEventListener("keyup", (e) => {
-  if (!isSpaceKey(e)) return;
-  spaceLastEvt = Date.now();
-  if (!spaceHeld) return;
-  e.preventDefault();
-  logKey(e);
-  spaceHeld = false;
-  clearTimeout(spaceHoldTimer);
-  if (Date.now() - spaceDownAt > 600 && Recorder.active) Recorder.stop();   // held = done on release
-  // a short press: keep listening; it ends when the player stops talking
-});
+// (Hold Space to talk was removed on 2026-12-08: the game is played on the iPad, by tapping the microphone.)
 
 // ------------------------------------------------------------------ final answer
 // "Who moved the moon lantern?" — Nora / Ben / Iris. The choice is read back and must be confirmed.

@@ -2,7 +2,7 @@
 // "recordings" folder on the game computer.
 //   - the game's own sound, taken inside the page (every voice, sound effect and background loop: everything that
 //     goes through Speech.out), never through a microphone
-//   - the player's voice, ONLY while they talk to the game (hold Space / the mic button): the same microphone
+//   - the player's voice, ONLY while they talk to the game (the mic button): the same microphone
 //     stream the voice input uses (author, 2026-12-08: the DJI mic had been open all game and recorded the
 //     speakers as well). The microphone is the one chosen in the Record window (the DJI receiver when found),
 //     and voice input uses it too.
