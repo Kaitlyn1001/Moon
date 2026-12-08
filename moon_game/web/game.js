@@ -264,6 +264,7 @@ function render() {
   $("#thinkingBanner").classList.toggle("hidden", !asking);
   $("#pausedTalkBanner").classList.toggle("hidden", !(paused && !runningScript && !asking));
   $("#btnRec").classList.toggle("live", Recorder.active && recTarget === "ask");
+  $("#nameRec").classList.toggle("live", Recorder.active && recTarget === "ask");
   $("#ansRec").classList.toggle("live", Recorder.active && recTarget === "answer");
   const rb = $("#restored");
   if (S.restored_needs_check) {
@@ -681,6 +682,7 @@ let asking = null;
 async function ask(text, botId) {
   text = (text || "").trim();
   if (!text) return;
+  if (Recorder.active) Recorder.cancel();          // typed while the mic was listening: the typed words count
   if (S && S.paused) { toast("The game is paused. Press Resume to carry on."); return; }
   if (asking) { toast(`Still waiting for ${asking} to answer…`); return; }
   closeClues();                                   // talking puts the big picture away
@@ -723,13 +725,14 @@ Recorder.onState = (on, finalText, reason) => {
   render();
   if (on) return;
   $(recTarget === "answer" ? "#ansInterim" : "#interim").textContent = "";
+  if (Recorder.cancelled) return;                  // the player typed instead
   if (!finalText) { toast(reason || "No speech was recognised, so nothing was done. Try again or type instead.", 9000); return; }
   if (recTarget === "answer") { $("#ansText").value = finalText; parseAnswer(); }
   else ask(finalText, Recorder.botOverride);
   Recorder.botOverride = null;
 };
 
-async function toggleRec(target, botOverride) {
+async function toggleRec(target, botOverride, opts = {}) {
   if (Recorder.active) { Recorder.stop(); return; }
   if (S && S.paused) { toast("The game is paused. Press Resume to carry on."); return; }
   if (!Recorder.supported) { toast("Speech recognition isn't available in this browser — use Chrome, or type."); return; }
@@ -739,8 +742,29 @@ async function toggleRec(target, botOverride) {
   Recorder.botOverride = botOverride || null;
   Speech.cancel();                       // stop bot audio and drop queued lines
   await api("/api/interrupt", {});
-  await Recorder.start(S.language);
+  await Recorder.start(S.language, opts);
   render();
+}
+
+// The mic buttons (the iPad has no Space bar): a tap starts listening, which ends by itself when the player stops
+// talking (or at a second tap); pressing and holding works like Space (release = done).
+function micButton(el, target) {
+  let downAt = 0, holdTimer = null, mine = false;
+  el.onclick = (e) => e.preventDefault();
+  el.addEventListener("pointerdown", async (e) => {
+    e.preventDefault();
+    if (Recorder.active) { Recorder.stop(); mine = false; return; }     // a tap while listening = done
+    downAt = Date.now(); mine = true;
+    holdTimer = setTimeout(() => { if (Recorder.active) Recorder.autoStop = false; }, 600);   // held: wait for release
+    await toggleRec(target, null, { autoStop: true });
+  });
+  const up = () => {
+    clearTimeout(holdTimer);
+    if (mine && Date.now() - downAt > 600 && Recorder.active) Recorder.stop();
+    mine = false;
+  };
+  el.addEventListener("pointerup", up);
+  el.addEventListener("pointercancel", up);
 }
 
 // Hold Space to talk: recording starts when Space goes down and ends when it is released.
@@ -932,6 +956,7 @@ function wire() {
     refresh();                     // shows the name prompt; the game waits for the answer
   };
   const sendName = async (name) => {
+    if (Recorder.active) Recorder.cancel();          // typed instead of saying it
     const r = await api("/api/game/name", { name });
     if (r.ok) { if (name) addLog("player", name); await finishIntro(r.script); }
   };
@@ -945,7 +970,8 @@ function wire() {
   $("#btnNew").onclick = () => { if (confirm("Restart and start a new game? The current game will be cleared.")) newGame(); };
   $("#btnPause").onclick = () => setGamePaused(!S.paused);
   $("#btnResume").onclick = () => setGamePaused(false);
-  $("#btnRec").onclick = () => toggleRec("ask");
+  micButton($("#btnRec"), "ask");
+  if ($("#nameRec")) micButton($("#nameRec"), "ask");
   $("#btnSend").onclick = () => { ask($("#txt").value); $("#txt").value = ""; };
   $$("[data-vchoice]").forEach((b) => b.onclick = () => chooseVisit(b.dataset.vchoice));
   $("#huddleSkip").onclick = async () => {
@@ -963,7 +989,7 @@ function wire() {
   $("#confirmNo").onclick = () => answerConfirm(false);
   $("#ansParse").onclick = parseAnswer;
   $("#ansText").onkeydown = (e) => { if (e.key === "Enter") parseAnswer(); };
-  $("#ansRec").onclick = () => toggleRec("answer");
+  micButton($("#ansRec"), "answer");
   $("#ansConfirm").onclick = submitAnswer;
   $("#visitLeave").onclick = async () => { const r = await api("/api/visit/leave", {}); if (r.script) playScript(r.script).then(refresh); refresh(); };
   $("#ansCancel").onclick = async () => { await api("/api/answer/cancel", {}); refresh(); };

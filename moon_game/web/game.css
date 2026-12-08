@@ -349,3 +349,8 @@ body.cinema .cvPanel { top: calc(40 * var(--u)); bottom: calc(300 * var(--u)); l
 
 .recAutoRow { gap: 8px; font-weight: 600; color: #4a3d3b; cursor: pointer; }
 .recAutoRow input { width: 18px; height: 18px; }
+
+/* Mic buttons on a touch screen: no long-press menu or text selection while held (press-and-hold to talk) */
+.mic { touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.nameMic { font-size: calc(22 * var(--u)); width: calc(44 * var(--u)); height: calc(44 * var(--u)); border-radius: 50%; border: 0; background: #fff6e8; cursor: pointer; }
+.nameMic.live, .pill .mic.live { background: #b3261e; color: #fff; }

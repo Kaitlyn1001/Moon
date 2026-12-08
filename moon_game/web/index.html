@@ -49,7 +49,8 @@
       <div class="banner hidden" id="setup"><button class="primary" id="btnStart">Start</button></div>
       <div class="banner hidden" id="updatedBanner"><span><b>The case has been updated.</b> Your previous game was cleared so old and new clues don't mix. Your bots and map cards are still set up. Put the partners on the Town Square and press Start for a new game.</span></div>
       <div class="banner hidden" id="practiceBanner"><span id="practiceText"></span><button id="practiceSkip">Skip practice</button></div>
-      <div class="banner hidden" id="nameBanner"><span><b>Introduce yourself.</b> Say your name (hold Space) or type it.</span>
+      <div class="banner hidden" id="nameBanner"><span><b>Introduce yourself.</b> Say your name (tap 🎙 or hold Space) or type it.</span>
+        <button class="mic nameMic" id="nameRec" title="Tap and say your name" aria-label="Say your name">🎙</button>
         <input type="text" id="nameInput" placeholder="Your name" size="16">
         <button class="primary" id="nameOk">OK</button><button id="nameSkip">Skip</button></div>
     </div>
@@ -80,7 +81,7 @@
     <div class="interim" id="interim"></div>
     <div class="askrow">
       <div class="pill">
-        <button class="mic" id="btnRec" title="Hold Space while you talk, or click here (click again to stop)" aria-label="Talk">
+        <button class="mic" id="btnRec" title="Tap and talk (it stops when you stop talking), or press and hold; on a keyboard, hold Space" aria-label="Talk">
           <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor"><path d="M12 14.5a3.5 3.5 0 0 0 3.5-3.5V5a3.5 3.5 0 1 0-7 0v6a3.5 3.5 0 0 0 3.5 3.5z"/><path d="M18 11a1 1 0 1 0-2 0 4 4 0 0 1-8 0 1 1 0 1 0-2 0 6 6 0 0 0 5 5.91V19H9a1 1 0 1 0 0 2h6a1 1 0 1 0 0-2h-2v-2.09A6 6 0 0 0 18 11z"/></svg>
         </button>
         <select id="askTarget" title="Who you are asking"></select>

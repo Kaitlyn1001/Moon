@@ -365,6 +365,15 @@ Nov 9–15 2026) so work can continue on any machine.
   the steps (`/ca.cer` → install the profile → Settings → General → About → Certificate Trust Settings → on).
   On plain http the mic button says where to go (`Recorder._startServer`, `isSecureContext`). Verified with OpenSSL
   (chain + IP) and the page / API / SSE over https on the test copy; not yet on the real iPad.
+- **Voice input on the iPad (2026-12-08)**: a playtest got stuck at the name: the mic button was tap-on / tap-off,
+  so after saying the name it kept listening, and `Speech.say` skipped every line while `Recorder.active` (lines
+  "slid past", no voice, no ring light). Now: the mic buttons (`game.js` `micButton`: the pill's, a new 🎙 in the
+  name banner, the answer form's) start listening on a tap, which ends by itself ~1.5 s after the player stops
+  speaking (`Recorder.start(lang, {autoStop})`: louder than the room noise, capped at 0.05 rms; 8 s with no speech;
+  30 s max) or at a second tap; press-and-hold = release ends it. Space keeps hold-to-talk. A line that comes while
+  listening **waits** instead of being skipped. Typing (name or question) cancels listening (`Recorder.cancel`).
+  The voice input uses the game's own audio engine (`Speech.ctx`): a new AudioContext made after the tap's
+  `await` stayed suspended on the iPad, so nothing was heard. `stt_request` is logged per voice request.
 - **iPad audio**: voices and sound effects now play as Web Audio buffers (`Speech._decode` / `_playBuffer`, sfx via
   `_sfxBuffer`), not new `<audio>` elements. iOS refused or interrupted those without a tap, and the line was then taken
   as finished ("fast-forward"); one media element could also pause another. Pause suspends the audio engine

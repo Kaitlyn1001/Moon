@@ -93,7 +93,10 @@ const Speech = {
     try {
       if (job !== this.job || !text) return;
       if (this.muted[speaker]) return;
-      if (Recorder.active) return;
+      // While the player is talking to the game, a line waits until they're done (it used to be skipped: the iPad's
+      // mic stayed open and every line "slid past" silently, 2026-12-08)
+      while (Recorder.active && job === this.job) await new Promise((r) => setTimeout(r, 150));
+      if (job !== this.job) return;
       this._setSpeaker(speaker);
       try {
         let played = false;
@@ -417,12 +420,24 @@ const Recorder = {
   onInterim: () => {},
   supported: !!(SR_CLASS || (navigator.mediaDevices && (window.AudioContext || window.webkitAudioContext))),
 
-  start(lang) {
+  // autoStop (a tap on the mic button, e.g. on the iPad, which has no Space bar): listening ends by itself ~1.5 s
+  // after the player stops speaking, after 8 s with no speech, or after 30 s (2026-12-08: the iPad kept listening
+  // after the player said their name, and every line the game played meanwhile was skipped).
+  start(lang, { autoStop = false } = {}) {
     if (!this.supported) return false;
     Speech.cancel();
     this.finalText = "";
     this.error = null;
+    this.cancelled = false;
+    this.autoStop = autoStop;
     return this.engine === "browser" ? this._startBrowser(lang) : this._startServer();
+  },
+
+  // Stop listening and throw away what was heard (the player typed instead)
+  cancel() {
+    if (!this.active) return;
+    this.cancelled = true;
+    this.stop();
   },
 
   stop() {
@@ -431,7 +446,8 @@ const Recorder = {
     if (this.engine === "browser" && typeof SessionRec !== "undefined") SessionRec.talk(null);
     if (this.engine === "browser") {
       const rec = this.rec;
-      rec.onend = () => this.onState(false, this.finalText.trim(), this.error && SR_ERRORS[this.error]);
+      rec.onend = () => this.cancelled ? this.onState(false, "", null)
+        : this.onState(false, this.finalText.trim(), this.error && SR_ERRORS[this.error]);
       try { rec.stop(); } catch (e) { this.onState(false, this.finalText.trim()); }
     } else if (this.media) {
       this._finishServer();
@@ -486,13 +502,19 @@ const Recorder = {
       return false;
     }
     if (rec) rec.talk(stream);          // the session recording takes the voice while the player talks
-    // Raw samples straight from the microphone (no codec), so the server gets a plain WAV file
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    // Raw samples straight from the microphone (no codec), so the server gets a plain WAV file. Through the game's
+    // own audio engine, which a tap has already woken: a new engine made here (after the tap was handled) stays
+    // switched off on the iPad, and nothing was heard (2026-12-08). Its output is silent (nothing is written).
+    Speech.audioOut();
+    const ctx = Speech.ctx;
+    if (ctx.state !== "running" && !Speech._ctxPaused) ctx.resume().catch(() => {});
     const src = ctx.createMediaStreamSource(stream);
     const proc = ctx.createScriptProcessor(4096, 1, 1);
     this.pcm = [];
     this.peak = 0;
     let shown = 0;
+    const t0 = performance.now();
+    let noise = null, spoke = false, lastLoud = 0;
     proc.onaudioprocess = (e) => {
       if (!this.active) return;
       const d = e.inputBuffer.getChannelData(0);
@@ -501,10 +523,19 @@ const Recorder = {
       const rms = Math.sqrt(s / d.length);
       this.peak = Math.max(this.peak, rms);
       const now = performance.now();
+      // End of speech: louder than the room's own noise (measured in the first half second), then quiet again
+      if (now - t0 < 500) noise = noise === null ? rms : Math.min(noise, rms);
+      // (capped: if the player starts talking at once, the "room noise" sample is their voice)
+      if (rms > Math.max(0.02, Math.min((noise || 0) * 4, 0.05))) { spoke = true; lastLoud = now; }
+      if (this.autoStop && ((spoke && now - lastLoud > 1500) || (!spoke && now - t0 > 8000) || now - t0 > 30000)) {
+        this.stop();
+        return;
+      }
       if (now - shown > 120) {
         shown = now;
         const bars = Math.min(12, Math.round(rms * 120));
-        this.onInterim("Listening… " + "▮".repeat(bars) + "▯".repeat(12 - bars) + "  (press the mic again when you're done)");
+        this.onInterim("Listening… " + "▮".repeat(bars) + "▯".repeat(12 - bars) +
+          (this.autoStop ? "  (stops when you stop talking, or tap the mic)" : "  (press the mic again when you're done)"));
       }
     };
     src.connect(proc);
@@ -521,8 +552,9 @@ const Recorder = {
     this.media = null;
     if (typeof SessionRec !== "undefined") SessionRec.talk(null);
     try { m.proc.disconnect(); m.src.disconnect(); } catch (e) {}
-    m.stream.getTracks().forEach((t) => t.stop());
-    m.ctx.close().catch(() => {});
+    m.proc.onaudioprocess = null;
+    m.stream.getTracks().forEach((t) => t.stop());          // the game's audio engine stays on
+    if (this.cancelled) { this.onState(false, "", null); return; }
     if (this.peak < 0.004) {
       this.onState(false, "", "The microphone only picked up silence. In Windows Settings → System → Sound → Input, check the microphone and its volume, then try again.");
       return;
