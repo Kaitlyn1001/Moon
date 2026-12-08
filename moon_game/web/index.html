@@ -209,7 +209,7 @@
   <label class="recRow recAutoRow"><input type="checkbox" id="recAuto" checked> Record automatically: start when a game starts, stop when it ends</label>
   <div class="recRow"><span class="recLabel">Saved in</span><span class="recFile" id="recFile">the recordings folder on the game computer</span></div>
   <div class="recRow"><span class="recLabel">Microphone</span><select id="recMic"></select><button id="recRefresh" title="Look for microphones again">↻</button></div>
-  <p class="small recHint hidden" id="recDjiHint">No DJI microphone found. Plug in the DJI Mic 3 receiver (USB-C), switch it on, then press ↻.</p>
+  <p class="small recHint hidden" id="recDjiHint">No microphone with "DJI" in its name was found, so none is recorded. If the DJI receiver is plugged in under another name, choose it in the list above (this device remembers it). Otherwise plug it in (USB-C), switch it on, then press ↻.</p>
   <p class="small recHint hidden" id="recNoMicHint">No microphone can be used in this window (on an iPad, Safari allows one only on the game's secure https address: open /ipad on the http address for the steps). This window records the game sound; keep the game page open on the computer with the DJI receiver to record the microphone there.</p>
   <div class="recRow"><span class="recLabel">Game sound</span><div class="recMeter"><i id="recGameMeter"></i></div><input type="range" id="recGameLvl" min="0" max="200" value="100"><span class="recPct">100%</span></div>
   <div class="recRow"><span class="recLabel">Microphone</span><div class="recMeter"><i id="recMicMeter"></i></div><input type="range" id="recMicLvl" min="0" max="300" value="100"><span class="recPct">100%</span></div>

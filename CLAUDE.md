@@ -385,6 +385,9 @@ Nov 9–15 2026) so work can continue on any machine.
   without it, **no microphone** (2026-12-08: on the iPad's https page the built-in mic had stayed open all game). The
   device's own mic is recorded only if picked in the Record window. Outside recording, the mic is open only while
   the player talks (mic button / Space). `SessionRec.start` can't run twice at once (`_starting`).
+- On the iPad the DJI receiver may not be named "DJI…": then nothing is recorded from it until it is chosen once in the
+  Record window (remembered per device). The auto-start toast says what is recorded ("game sound only, no microphone"
+  with how to add one); changing the microphone while recording closes that file and starts a new one at once.
 - **No extra files** (2026-12-08; a game had left 3: an empty leftover + a -mix and a -mic): `rec_stop` deletes a file
   under 4 KB (nothing recorded); one microphone per game (`rec_start`: a "mic" is refused while that game's "mix" runs,
   a "mic" under 30 s old is dropped when a "mix" starts; the page then stops quietly, `onDropped`); a window still

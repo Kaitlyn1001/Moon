@@ -45,7 +45,7 @@ const SessionRec = {
     return devs.filter((d) => d.kind === "audioinput" && d.deviceId !== "communications");
   },
 
-  isDji(label) { return /dji|mic ?3|wireless mic/i.test(label || ""); },
+  isDji(label) { return /dji|mic ?3|wireless mic|\brx\b|receiver/i.test(label || ""); },
 
   async _openMic(micId) {
     if (micId === "none" || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return null;
@@ -250,7 +250,6 @@ const SessionRec = {
     const on = SessionRec.active;
     $("#recToggle").textContent = on ? "■ Stop recording" : "● Start recording";
     $("#recToggle").classList.toggle("on", on);
-    $("#recMic").disabled = on;
     $("#recBadge").classList.toggle("hidden", !on);
     $("#recFile").textContent = on ? SessionRec.name : (SessionRec.folder || "the recordings folder on the game computer");
   }
@@ -281,7 +280,13 @@ const SessionRec = {
       if (typeof S !== "undefined" && S && S.paused) SessionRec.setPaused(true);
       timer = setInterval(tick, 200);
       paint(); tick();
-      if (why === "auto" && typeof toast === "function") toast("● Recording started");
+      // Say what is being recorded: "game sound only" was easy to miss (2026-12-08: the iPad recorded no mic and
+      // the player only found out afterwards)
+      if (why !== "button" && typeof toast === "function") {
+        toast(SessionRec.part === "game"
+          ? "● Recording game sound only, no microphone. To add yours: ⚙ → Record audio… → choose the microphone."
+          : SessionRec.part === "mix" ? "● Recording: game sound + microphone" : "● Recording this microphone", SessionRec.part === "game" ? 7000 : 3000);
+      }
     } catch (e) {
       status("Couldn't start recording: " + e.message, true);
       paint();
@@ -344,7 +349,12 @@ const SessionRec = {
   $("#recBadge").addEventListener("click", open);
   $("#recClose").onclick = () => $("#recModal").classList.add("hidden");
   $("#recRefresh").onclick = fillMics;
-  $("#recMic").onchange = () => store.set("moonRecMic", $("#recMic").value);
+  // Choosing another microphone while recording takes effect at once: that file is closed and a new one starts
+  // (before, the choice only counted from the next game)
+  $("#recMic").onchange = async () => {
+    store.set("moonRecMic", $("#recMic").value);
+    if (SessionRec.active) { await stopRec("switch"); await startRec("switch"); }
+  };
   $("#recAuto").checked = store.get("moonRecAuto", "1") === "1";
   $("#recAuto").onchange = () => store.set("moonRecAuto", $("#recAuto").checked ? "1" : "0");
   for (const id of ["#recGameLvl", "#recMicLvl"]) {
