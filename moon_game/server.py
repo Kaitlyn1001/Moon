@@ -286,12 +286,14 @@ def _rec_drop(rid):
         engine._log("recording_dropped", file=os.path.basename(r["path"]), bytes=r["bytes"])
 
 
-def rec_start(part, game_id=None):
+def rec_start(part, game_id=None, stamp=None):
     """A new MP3 in REC_DIR: moon-<date>_<time>[-<game>]-<part>.mp3 (part: mix = game sound + mic, game, mic).
     One microphone per game (2026-12-08: the iPad and the PC each made a file): while the window that plays the game
     records game sound + a mic ("mix"), no other window records a mic for that game; a "mic" recording only seconds
     old when a "mix" starts is dropped (both start together at Start)."""
-    part = part if part in ("mix", "game", "mic") else "mix"
+    # 2026-12-09: the window that plays records two files at once, "game" and "voice" (the microphone all game),
+    # with the same stamp so they pair up
+    part = part if part in ("mix", "game", "mic", "voice") else "mix"
     gid = "".join(ch for ch in str(game_id or "") if ch.isalnum())[:10]
     with _recs_lock:
         if gid and part == "mic" and any(r["gid"] == gid and r["part"] == "mix" for r in _recs.values()):
@@ -301,7 +303,7 @@ def rec_start(part, game_id=None):
                         if r["gid"] == gid and r["part"] == "mic" and time.time() - r["t"] < 30]:
                 _rec_drop(rid)
     os.makedirs(REC_DIR, exist_ok=True)
-    stamp = time.strftime("%Y-%m-%d_%H-%M-%S")
+    stamp = stamp if stamp and re.fullmatch(r"\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d", str(stamp)) else time.strftime("%Y-%m-%d_%H-%M-%S")
     base = f"moon-{stamp}" + (f"-{gid}" if gid else "") + f"-{part}"
     name, k = base + ".mp3", 2
     while os.path.exists(os.path.join(REC_DIR, name)):
@@ -1214,7 +1216,7 @@ class Handler(BaseHTTPRequestHandler):
             dev = device_for_bot(b.get("bot_id"))
             return {"ok": bool(dev) and bridge.level(dev, b.get("level", 0))}
         if path == "/api/rec/start":
-            return rec_start(b.get("part"), b.get("game_id"))
+            return rec_start(b.get("part"), b.get("game_id"), b.get("stamp"))
         if path == "/api/rec/stop":
             return rec_stop(b.get("id"))
         if path == "/api/rec/info":

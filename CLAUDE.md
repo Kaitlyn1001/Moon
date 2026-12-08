@@ -417,6 +417,13 @@ Nov 9–15 2026) so work can continue on any machine.
   "Stop playing the sound here" releases it. Tested with two tabs on the 8021 copy; not yet with the real iPad + PC.
 
 ## Recordings saved by the game server (2026-12-06; replaces the file picker)
+- **Two files per game (author, 2026-12-09; replaces "one -mix file" and "mic only while talking" below):** the window
+  that plays the game writes `moon-<stamp>-<game>-game.mp3` (the game sound, `Speech.out`) and `…-voice.mp3` (the
+  microphone chosen in the Record window, DJI auto-picked, open the **whole game**). One ScriptProcessor tap with 4
+  inputs (game on ch 0-1, mic on 2-3, `RecTrack` per file) → same frames → same length, line up exactly in an editor;
+  Pause leaves the same stretch out of both. The page sends the same `stamp` to `/api/rec/start` for both.
+  "Don't record my voice" / no mic → only the -game file. `SessionRec.talk` is now a no-op. In speaker mode the PC
+  records both (DJI receiver in the PC).
 - **What is recorded (author, 2026-12-08; replaces the "what each window records" and DJI-default lines below):**
   one file per game (`-mix`), made only by the window that plays the game: the game sound taken inside the page
   (`Speech.out`) + the player's voice **only while they talk** (Space / mic button). The voice input's own mic stream

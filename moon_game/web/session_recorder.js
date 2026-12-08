@@ -1,38 +1,82 @@
-// Session recording: one MP3 per game, made by the window that plays the game, saved by the game server in the
-// "recordings" folder on the game computer.
-//   - the game's own sound, taken inside the page (every voice, sound effect and background loop: everything that
-//     goes through Speech.out), never through a microphone
-//   - the player's voice, ONLY while they talk to the game (the mic button): the same microphone
-//     stream the voice input uses (author, 2026-12-08: the DJI mic had been open all game and recorded the
-//     speakers as well). The microphone is the one chosen in the Record window (the DJI receiver when found),
-//     and voice input uses it too.
+// Session recording: TWO MP3s per game (author, 2026-12-09), made by the window that plays the game and saved by the
+// game server in the "recordings" folder on the game computer:
+//   …-game.mp3   the game's own sound, taken inside the page (every voice, sound effect and background loop:
+//                everything that goes through Speech.out), never through a microphone
+//   …-voice.mp3  the microphone chosen in the Record window (the DJI receiver when found), the WHOLE game
+// Both files come from the same audio frames, so they start together, have the same length and line up exactly
+// on two tracks in an editor (the game's Pause leaves the same stretch out of both).
 // Automatic (default on, per device): starts when a game starts and stops when it ends (or on Restart).
 // The Record window (gear menu) also has a manual Start / Stop.
 //
-// Mix:  Speech.out ──────────────────► gameGain ─┐
-//                                                 ├─► tap (ScriptProcessor) ─► mp3_worker.js ─► server ─► …mp3
-//       voice-input mic (while talking) ► micGain ─┘
+//   Speech.out ─► gameGain ─► split ─► merge ch 0,1 ─┐
+//   microphone ─► micGain  ─► split ─► merge ch 2,3 ─┴─► tap (ScriptProcessor, 4 in) ─► 0,1 → worker A → …-game.mp3
+//                                                                                   └─► 2,3 → worker B → …-voice.mp3
 // The microphone is never sent to the speakers (no feedback); the tap's own output is silent.
+
+// One MP3 file being written: its encoder, and the pieces not yet saved by the server
+function RecTrack(part) {
+  this.part = part; this.id = null; this.name = ""; this.worker = null;
+  this.bytes = 0; this.sent = 0; this._pending = []; this._upload = Promise.resolve(); this._onFlushed = null;
+}
+RecTrack.prototype.open = async function (rate, kbps, gameId, stamp, onDropped, onError) {
+  const r = await api("/api/rec/start", { part: this.part, game_id: gameId, stamp });
+  if (!r || !r.ok) throw new Error("the game server didn't open a file");
+  Object.assign(this, { id: r.id, name: r.name, folder: r.folder, onDropped, onError });
+  this.worker = new Worker("/web/mp3_worker.js");
+  this.worker.postMessage({ cmd: "init", rate, kbps });
+  this.worker.onmessage = (e) => {
+    if (e.data.mp3) { this.bytes += e.data.mp3.length; this._pending.push(e.data.mp3); }
+    if (e.data.done && this._onFlushed) this._onFlushed();
+  };
+};
+RecTrack.prototype.pcm = function (left, right) { this.worker.postMessage({ cmd: "pcm", left, right }, [left.buffer, right.buffer]); };
+// Send what has been encoded so far, in order (a failed send is kept and tried again next time)
+RecTrack.prototype.send = function () {
+  if (!this._pending.length || !this.id) return this._upload;
+  const chunks = this._pending; this._pending = [];
+  const size = chunks.reduce((a, c) => a + c.length, 0);
+  const body = new Uint8Array(size);
+  let o = 0; for (const c of chunks) { body.set(c, o); o += c.length; }
+  const id = this.id;
+  this._upload = this._upload.then(() => fetch(`/api/rec/chunk?id=${id}`, { method: "POST", body })
+    .then((r) => r.json()).then((j) => {
+      if (j.ok) this.sent = j.bytes;
+      else if (j.error === "no_recording") { if (this.id === id && this.onDropped) this.onDropped(); }   // closed by the server
+      else throw new Error(j.error);
+    })
+    .catch((e) => { this._pending.unshift(body); if (this.onError) this.onError(e); }));
+  return this._upload;
+};
+RecTrack.prototype.close = async function () {
+  if (this.worker) {
+    await new Promise((r) => { this._onFlushed = r; this.worker.postMessage({ cmd: "flush" }); setTimeout(r, 5000); });
+    this._onFlushed = null;
+    this.worker.terminate(); this.worker = null;
+  }
+  await this.send();
+  if (this._pending.length) await this.send();          // one more try for anything that failed
+  const done = this.id ? await api("/api/rec/stop", { id: this.id }).catch(() => null) : null;
+  const res = { name: this.name, bytes: this.bytes, empty: !!(done && done.empty), dropped: !!(done && done.error === "no_recording") };
+  this.id = null;
+  return res;
+};
 
 const SessionRec = {
   active: false,
-  part: null,            // "mix" | "game" | "mic"
-  id: null,              // the server's id for the open file
-  name: "",
+  tracks: [],            // [game track, voice track (when a microphone is recorded)]
+  name: "",              // the file names, for the Record window
   folder: "",
-  worker: null,
   started: 0,
-  paused: false,         // the game is paused: nothing is written (the same file carries on at Resume)
+  paused: false,         // the game is paused: nothing is written (the same files carry on at Resume)
   _pausedAt: 0,
   _pausedMs: 0,
-  bytes: 0,            // MP3 bytes made
-  sent: 0,               // MP3 bytes the server has saved
   KBPS: 192,
   nodes: {},
   micStream: null,
-  _pending: [],
-  _upload: Promise.resolve(),
+  micOk: false,          // the microphone really opened
   _timer: null,
+  get bytes() { return this.tracks.reduce((a, t) => a + t.bytes, 0); },
+  get sent() { return this.tracks.reduce((a, t) => a + t.sent, 0); },
 
   // Microphones by name (names only appear once the browser has been allowed to use the microphone)
   async listMics() {
@@ -60,8 +104,7 @@ const SessionRec = {
     }
   },
 
-  // withGame: record the game's sound (only the window that plays it). Returns the file name, or null if there is
-  // nothing to record (no game sound and no microphone).
+  // withGame: record (only the window that plays the game does). Returns the file name(s), or null.
   async start({ withGame = true, micId, gameLevel = 1, micLevel = 1, gameId } = {}) {
     if (this.active || this._starting) return this.name;
     this._starting = true;
@@ -75,72 +118,61 @@ const SessionRec = {
     // Before any tap the browser keeps the audio engine stopped and resume() waits: don't wait for it (the
     // recording runs as soon as the engine does)
     if (ac.state === "suspended") { try { await Promise.race([ac.resume(), new Promise((r) => setTimeout(r, 500))]); } catch (e) {} }
-    if (!withGame) return null;            // only the window that plays the game records (the player talks there)
-    this.micId = micId;                    // "none" = don't record the player's voice
-    const part = micId === "none" ? "game" : "mix";
-
-    const r = await api("/api/rec/start", { part, game_id: gameId });
+    if (!withGame) return null;            // only the window that plays the game records
+    this.micId = micId;                    // "none" = no voice file
     this.gameId = gameId;
-    if (!r || !r.ok) throw new Error("the game server didn't open a file");
-    Object.assign(this, { id: r.id, name: r.name, folder: r.folder, part, bytes: 0, sent: 0, _pending: [], _upload: Promise.resolve() });
+    this.micStream = micId === "none" ? null : await this._openMic(micId || "");
+    this.micOk = !!this.micStream;
 
-    // The encoder
-    this.worker = new Worker("/web/mp3_worker.js");
-    this.worker.postMessage({ cmd: "init", rate: ac.sampleRate, kbps: this.KBPS });
-    this.worker.onmessage = (e) => {
-      if (e.data.mp3) { this.bytes += e.data.mp3.length; this._pending.push(e.data.mp3); }
-      if (e.data.done && this._onFlushed) this._onFlushed();
-    };
-
-    // The mix
-    const n = this.nodes = {};
-    n.mix = ac.createGain();
-    if (withGame) {
-      n.game = ac.createGain(); n.game.gain.value = gameLevel;
-      out.connect(n.game); n.game.connect(n.mix);
-      n.gameMeter = ac.createAnalyser(); n.gameMeter.fftSize = 1024; n.game.connect(n.gameMeter);
+    // Both files get the same time in their names, so they sort and pair up
+    const d = new Date(), z = (x) => String(x).padStart(2, "0");
+    const stamp = `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}_${z(d.getHours())}-${z(d.getMinutes())}-${z(d.getSeconds())}`;
+    const dropped = () => { if (this.onDropped) this.onDropped(); };
+    const err = (e) => { if (this.onError) this.onError(e); };
+    const game = new RecTrack("game");
+    await game.open(ac.sampleRate, this.KBPS, gameId, stamp, dropped, err);
+    this.tracks = [game];
+    if (this.micOk) {
+      const voice = new RecTrack("voice");
+      try { await voice.open(ac.sampleRate, this.KBPS, gameId, stamp, dropped, err); this.tracks.push(voice); }
+      catch (e) { this.micStream.getTracks().forEach((t) => t.stop()); this.micStream = null; this.micOk = false; }
     }
-    // The voice: connected only while the player talks (talk(), called by the voice input)
-    n.mic = ac.createGain(); n.mic.gain.value = micLevel;
-    n.mic.connect(n.mix);
+    this.folder = game.folder;
+    this.name = this.tracks.map((t) => t.name).join(" + ");
+
+    // The graph: game sound on channels 0-1, the microphone on 2-3, one tap for both (same frames = aligned files)
+    const n = this.nodes = {};
+    const stereo = (node) => { node.channelCount = 2; node.channelCountMode = "explicit"; node.channelInterpretation = "speakers"; return node; };
+    n.merge = ac.createChannelMerger(4);
+    n.game = stereo(ac.createGain()); n.game.gain.value = gameLevel;
+    out.connect(n.game);
+    n.gameSplit = ac.createChannelSplitter(2); n.game.connect(n.gameSplit);
+    n.gameSplit.connect(n.merge, 0, 0); n.gameSplit.connect(n.merge, 1, 1);
+    n.gameMeter = ac.createAnalyser(); n.gameMeter.fftSize = 1024; n.game.connect(n.gameMeter);
+    n.mic = stereo(ac.createGain()); n.mic.gain.value = micLevel;     // a mono microphone goes to both sides
+    n.micSplit = ac.createChannelSplitter(2); n.mic.connect(n.micSplit);
+    n.micSplit.connect(n.merge, 0, 2); n.micSplit.connect(n.merge, 1, 3);
     n.micMeter = ac.createAnalyser(); n.micMeter.fftSize = 1024; n.mic.connect(n.micMeter);
-    n.tap = ac.createScriptProcessor(4096, 2, 2);
+    if (this.micStream) { try { n.micSrc = ac.createMediaStreamSource(this.micStream); n.micSrc.connect(n.mic); } catch (e) {} }
+    n.tap = ac.createScriptProcessor(4096, 4, 1);
+    n.tap.channelCountMode = "explicit"; n.tap.channelInterpretation = "discrete";
     n.tap.onaudioprocess = (ev) => {
       if (!this.active || this.paused) return;
-      const ib = ev.inputBuffer;
-      const left = new Float32Array(ib.getChannelData(0));
-      const right = new Float32Array(ib.numberOfChannels > 1 ? ib.getChannelData(1) : ib.getChannelData(0));
-      this.worker.postMessage({ cmd: "pcm", left, right }, [left.buffer, right.buffer]);
+      const ib = ev.inputBuffer, ch = (i) => new Float32Array(ib.getChannelData(Math.min(i, ib.numberOfChannels - 1)));
+      this.tracks[0].pcm(ch(0), ch(1));
+      if (this.tracks[1]) this.tracks[1].pcm(ch(2), ch(3));
     };
     n.silent = ac.createGain(); n.silent.gain.value = 0;
-    n.mix.connect(n.tap); n.tap.connect(n.silent); n.silent.connect(ac.destination);
+    n.merge.connect(n.tap); n.tap.connect(n.silent); n.silent.connect(ac.destination);
 
     this.active = true;
     this.started = Date.now();
     this.paused = false; this._pausedMs = 0;
-    this._timer = setInterval(() => this._send(), 1500);
+    this._timer = setInterval(() => this.tracks.forEach((t) => t.send()), 1500);
     return this.name;
   },
 
-  // Send what has been encoded so far, in order (a failed send is kept and tried again next time)
-  _send() {
-    if (!this._pending.length || !this.id) return this._upload;
-    const chunks = this._pending; this._pending = [];
-    const size = chunks.reduce((a, c) => a + c.length, 0);
-    const body = new Uint8Array(size);
-    let o = 0; for (const c of chunks) { body.set(c, o); o += c.length; }
-    const id = this.id;
-    this._upload = this._upload.then(() => fetch(`/api/rec/chunk?id=${id}`, { method: "POST", body })
-      .then((r) => r.json()).then((j) => {
-        if (j.ok) this.sent = j.bytes;
-        else if (j.error === "no_recording") { if (this.id === id && this.onDropped) this.onDropped(); }   // closed by the server
-        else throw new Error(j.error);
-      })
-      .catch((e) => { this._pending.unshift(body); if (this.onError) this.onError(e); }));
-    return this._upload;
-  },
-
-  // Pause / resume with the game (the paused time is left out of the file)
+  // Pause / resume with the game (the paused time is left out of both files)
   setPaused(on) {
     on = !!on;
     if (!this.active || on === this.paused) return;
@@ -162,22 +194,9 @@ const SessionRec = {
     return v === "none" ? "" : (v || "");
   },
 
-  // The player starts / stops talking to the game. stream: the voice input's own microphone stream; "open": the
-  // voice input has none to share (the browser's speech recognition), so open the microphone here; null: done.
-  async talk(stream) {
-    const n = this.nodes;
-    const seq = this._talkSeq = (this._talkSeq || 0) + 1;
-    if (n.micSrc) { try { n.micSrc.disconnect(); } catch (e) {} n.micSrc = null; }
-    if (this._ownMic) { this._ownMic.getTracks().forEach((t) => t.stop()); this._ownMic = null; }
-    if (!stream || !this.active || !n.mic || this.micId === "none") return;
-    if (stream === "open") {
-      stream = await this._openMic(this.voiceMicId());
-      if (!stream) return;
-      if (seq !== this._talkSeq || !this.active) { stream.getTracks().forEach((t) => t.stop()); return; }   // already done talking
-      this._ownMic = stream;
-    }
-    try { n.micSrc = Speech.ctx.createMediaStreamSource(stream); n.micSrc.connect(n.mic); } catch (e) {}
-  },
+  // The voice input tells us when the player starts / stops talking. The voice file records the microphone all game
+  // now (2026-12-09), so nothing changes here; kept so the callers stay simple.
+  async talk(stream) {},
 
   setLevels(gameLevel, micLevel) {
     if (this.nodes.game) this.nodes.game.gain.value = gameLevel;
@@ -195,7 +214,7 @@ const SessionRec = {
     return { game: rms(this.nodes.gameMeter), mic: rms(this.nodes.micMeter) };
   },
 
-  // Stops, finishes the MP3 and closes the file on the server. Returns {name, folder, bytes, seconds}.
+  // Stops, finishes both MP3s and closes the files on the server. Returns {name, folder, bytes, seconds, empty, dropped}.
   async stop() {
     if (!this.active) return null;
     const seconds = this.seconds();
@@ -204,17 +223,13 @@ const SessionRec = {
     clearInterval(this._timer);
     const n = this.nodes;
     try { if (n.game) Speech.out.disconnect(n.game); } catch (e) {}
-    try { n.mix.disconnect(); n.tap.disconnect(); n.silent.disconnect(); if (n.micSrc) n.micSrc.disconnect(); } catch (e) {}
-    if (this._ownMic) { this._ownMic.getTracks().forEach((t) => t.stop()); this._ownMic = null; }
-    await new Promise((r) => { this._onFlushed = r; this.worker.postMessage({ cmd: "flush" }); setTimeout(r, 5000); });
-    this._onFlushed = null;
-    this.worker.terminate(); this.worker = null;
-    await this._send();
-    if (this._pending.length) await this._send();          // one more try for anything that failed
-    const done = await api("/api/rec/stop", { id: this.id }).catch(() => null);
-    const res = { name: this.name, folder: this.folder, bytes: this.bytes, seconds,
-                  empty: !!(done && done.empty), dropped: !!(done && done.error === "no_recording") };
-    this.id = null; this.nodes = {};
+    try { n.merge.disconnect(); n.tap.disconnect(); n.silent.disconnect(); if (n.micSrc) n.micSrc.disconnect(); } catch (e) {}
+    if (this.micStream) { this.micStream.getTracks().forEach((t) => t.stop()); this.micStream = null; }
+    const results = await Promise.all(this.tracks.map((t) => t.close()));
+    const kept = results.filter((r) => !r.empty && !r.dropped);
+    const res = { name: kept.map((r) => r.name).join(" + "), folder: this.folder, bytes: this.bytes, seconds,
+                  empty: results.every((r) => r.empty), dropped: results.every((r) => r.dropped) };
+    this.tracks = []; this.nodes = {};
     return res;
   },
 };
@@ -232,7 +247,7 @@ const SessionRec = {
   const status = (t, bad) => { lastStatus = t; $("#recStatus").textContent = t; $("#recStatus").classList.toggle("bad", !!bad); };
   const levels = () => [Number($("#recGameLvl").value) / 100, Number($("#recMicLvl").value) / 100];
   const auto = () => $("#recAuto").checked;
-  // The microphone for the player's voice (recorded only while they talk; voice input uses it too): the one chosen
+  // The microphone for the voice file (recorded all game; voice input uses it too): the one chosen
   // in the Record window on this device; if none was ever chosen, the DJI receiver when it is plugged in, else the
   // device's default microphone. "none" = don't record the voice.
   const micChoice = async () => {
@@ -278,7 +293,7 @@ const SessionRec = {
     $("#recBadgeTime").textContent = fmtTime(s);
     $("#recBadgeLabel").textContent = SessionRec.paused ? "PAUSED" : "REC";
     $("#recBadge").classList.toggle("paused", SessionRec.paused);
-    const what = SessionRec.micId === "none" ? "game sound" : "game sound + your voice while you talk";
+    const what = SessionRec.micOk ? "game sound + microphone (two files)" : "game sound";
     status(SessionRec.paused ? `Paused with the game (${fmtTime(s)} recorded) · carries on into the same file at Resume`
                              : `Recording ${what}… ${fmtTime(s)} · ${fmtSize(SessionRec.sent)} saved`);
     const l = SessionRec.levels();
@@ -294,16 +309,16 @@ const SessionRec = {
       const [gameLevel, micLevel] = levels();
       const name = await SessionRec.start({ withGame: playsGame, micId: await micChoice(), gameLevel, micLevel,
                                             gameId: (typeof S !== "undefined" && S) ? S.game_id : undefined });
-      if (!name) { if (why === "button") status("This window doesn't play the game: the window that plays it records (game sound + your voice while you talk).", true); return; }
+      if (!name) { if (why === "button") status("This window doesn't play the game: the window that plays it records (the game sound and the microphone, two files).", true); return; }
       if (typeof S !== "undefined" && S && S.paused) SessionRec.setPaused(true);
       timer = setInterval(tick, 200);
       paint(); tick();
       // Say what is being recorded: "game sound only" was easy to miss (2026-12-08: the iPad recorded no mic and
       // the player only found out afterwards)
       if (why !== "button" && typeof toast === "function") {
-        toast(SessionRec.micId === "none"
-          ? "● Recording game sound only (your voice is off: ⚙ → Record audio… → choose the microphone)"
-          : "● Recording: game sound + your voice while you talk", SessionRec.micId === "none" ? 7000 : 3000);
+        toast(!SessionRec.micOk
+          ? "● Recording game sound only (no microphone: ⚙ → Record audio… → choose the microphone)"
+          : "● Recording two files: the game sound, and the microphone", !SessionRec.micOk ? 7000 : 3000);
       }
     } catch (e) {
       status("Couldn't start recording: " + e.message, true);

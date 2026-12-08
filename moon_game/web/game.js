@@ -746,7 +746,7 @@ function onRemotePlay(ev) {
   else if (ev.kind === "continue") continueDiscussion();
   else if (ev.kind === "listening") {
     // The player is talking on the iPad: the voices wait, the background goes quiet, the start / end sound plays
-    // here, and the recording here takes this computer's microphone (the DJI receiver) only while they talk
+    // here (the recording here records this computer's microphone, the DJI receiver, all game anyway)
     Recorder.remoteListening = !!d;
     clearTimeout(onRemotePlay._t);          // never wait forever if the iPad goes away mid-sentence (it stops at 30 s)
     if (d) onRemotePlay._t = setTimeout(() => { Recorder.remoteListening = false; updateAmbience(); }, 40000);
