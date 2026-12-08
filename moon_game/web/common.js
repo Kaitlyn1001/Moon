@@ -1,6 +1,16 @@
 // Shared front-end helpers: API calls, the one-voice-at-a-time speech player, and the
 // push-to-talk recorder. Nothing in here changes game rules; it only calls server endpoints.
 
+// iPad / Safari: once the microphone has been used, Safari keeps the page in "play and record" mode, which sends the
+// sound to the iPad's own speaker instead of a connected speaker (2026-12-09). The page asks for plain "playback"
+// except while the microphone is open (Safari 16.4+ Audio Session API; ignored elsewhere).
+const AudioRoute = {
+  set(type) { try { if (navigator.audioSession && navigator.audioSession.type !== type) navigator.audioSession.type = type; } catch (e) {} },
+  play() { this.set("playback"); },
+  record() { this.set("play-and-record"); },
+};
+AudioRoute.play();
+
 const api = async (path, body) => {
   const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
   const r = await fetch(path, opt);
@@ -506,10 +516,12 @@ const Recorder = {
     const rec = typeof SessionRec !== "undefined" ? SessionRec : null;
     const micId = rec ? rec.voiceMicId() : "";
     const opts = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+    AudioRoute.record();
     try {
       try { stream = await navigator.mediaDevices.getUserMedia({ audio: micId ? { ...opts, deviceId: { exact: micId } } : opts }); }
       catch (e) { if (!micId) throw e; stream = await navigator.mediaDevices.getUserMedia({ audio: opts }); }   // unplugged: default
     } catch (e) {
+      AudioRoute.play();
       this.onState(false, "", SR_ERRORS["not-allowed"]);
       return false;
     }
@@ -567,6 +579,7 @@ const Recorder = {
     try { m.proc.disconnect(); m.src.disconnect(); } catch (e) {}
     m.proc.onaudioprocess = null;
     m.stream.getTracks().forEach((t) => t.stop());          // the game's audio engine stays on
+    AudioRoute.play();                                     // sound back to the connected speaker (iPad)
     if (this.cancelled) { this.onState(false, "", null); return; }
     if (this.peak < 0.004) {
       this.onState(false, "", "The microphone only picked up silence. In Windows Settings → System → Sound → Input, check the microphone and its volume, then try again.");

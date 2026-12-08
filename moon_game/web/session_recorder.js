@@ -40,6 +40,7 @@ const SessionRec = {
     let devs = await navigator.mediaDevices.enumerateDevices();
     if (!devs.some((d) => d.kind === "audioinput" && d.label)) {
       try { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach((t) => t.stop()); } catch (e) {}
+      if (typeof AudioRoute !== "undefined") AudioRoute.play();     // back to the connected speaker (iPad)
       devs = await navigator.mediaDevices.enumerateDevices();
     }
     return devs.filter((d) => d.kind === "audioinput" && d.deviceId !== "communications");
