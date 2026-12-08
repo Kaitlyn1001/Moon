@@ -381,7 +381,10 @@ Nov 9–15 2026) so work can continue on any machine.
 - What each window records: the window that plays the game → game sound + its microphone (`-mix`) or game sound only
   (`-game`, e.g. the iPad: Safari allows no mic on http); any other open window → its microphone only (`-mic`, e.g.
   the PC with the DJI receiver while the iPad plays). Same game → same date/time/game id prefix, to line up in editing.
-- With no microphone ever chosen on a device, the DJI receiver ("Wireless Mic Rx" on Windows) is used when plugged in.
+- With no microphone ever chosen on a device, the DJI receiver ("Wireless Mic Rx" on Windows) is used when plugged in;
+  without it, **no microphone** (2026-12-08: on the iPad's https page the built-in mic had stayed open all game). The
+  device's own mic is recorded only if picked in the Record window. Outside recording, the mic is open only while
+  the player talks (mic button / Space). `SessionRec.start` can't run twice at once (`_starting`).
 - **The game's Pause pauses the recording** (2026-12-08; `SessionRec.setPaused`, from `onState` on `S.paused`, in every
   window): nothing is written while paused, Resume carries on in the same file; the badge shows "PAUSED" in grey and
   the time leaves out the paused part.

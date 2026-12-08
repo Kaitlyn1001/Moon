@@ -62,10 +62,18 @@ const SessionRec = {
   // withGame: record the game's sound (only the window that plays it). Returns the file name, or null if there is
   // nothing to record (no game sound and no microphone).
   async start({ withGame = true, micId, gameLevel = 1, micLevel = 1, gameId } = {}) {
-    if (this.active) return this.name;
+    if (this.active || this._starting) return this.name;
+    this._starting = true;
+    try { return await this._start({ withGame, micId, gameLevel, micLevel, gameId }); }
+    finally { this._starting = false; }
+  },
+
+  async _start({ withGame, micId, gameLevel, micLevel, gameId }) {
     const out = Speech.audioOut();
     const ac = Speech.ctx;
-    if (ac.state === "suspended") { try { await ac.resume(); } catch (e) {} }
+    // Before any tap the browser keeps the audio engine stopped and resume() waits: don't wait for it (the
+    // recording runs as soon as the engine does)
+    if (ac.state === "suspended") { try { await Promise.race([ac.resume(), new Promise((r) => setTimeout(r, 500))]); } catch (e) {} }
     this.micStream = await this._openMic(micId);
     if (!withGame && !this.micStream) return null;
     const part = withGame ? (this.micStream ? "mix" : "game") : "mic";
@@ -196,12 +204,14 @@ const SessionRec = {
   const status = (t, bad) => { lastStatus = t; $("#recStatus").textContent = t; $("#recStatus").classList.toggle("bad", !!bad); };
   const levels = () => [Number($("#recGameLvl").value) / 100, Number($("#recMicLvl").value) / 100];
   const auto = () => $("#recAuto").checked;
-  // The chosen microphone; if none was ever chosen on this device, the DJI receiver when it is plugged in
+  // The microphone chosen in the Record window on this device; if none was ever chosen, the DJI receiver when it is
+  // plugged in, else NO microphone. Never the device's own mic by default (2026-12-08: on the iPad's https page the
+  // built-in mic stayed open all game, recording while nobody held the mic button).
   const micChoice = async () => {
-    const v = $("#recMic").value || store.get("moonRecMic", "");
+    const v = store.get("moonRecMic", "");
     if (v) return v;
-    try { const dji = (await SessionRec.listMics()).find((m) => SessionRec.isDji(m.label)); return dji ? dji.deviceId : ""; }
-    catch (e) { return ""; }
+    try { const dji = (await SessionRec.listMics()).find((m) => SessionRec.isDji(m.label)); return dji ? dji.deviceId : "none"; }
+    catch (e) { return "none"; }
   };
 
   async function fillMics() {
@@ -218,7 +228,7 @@ const SessionRec = {
       const none = document.createElement("option"); none.value = "none"; none.textContent = "No microphone (game sound only)";
       sel.appendChild(none);
       const dji = mics.find((m) => SessionRec.isDji(m.label));
-      sel.value = [...sel.options].some((o) => o.value === keep) ? keep : (dji ? dji.deviceId : (mics[0] ? mics[0].deviceId : "none"));
+      sel.value = keep && [...sel.options].some((o) => o.value === keep) ? keep : (dji ? dji.deviceId : "none");
       $("#recDjiHint").classList.toggle("hidden", !!dji || !mics.length);
       $("#recNoMicHint").classList.toggle("hidden", mics.length > 0);
     } catch (e) {
