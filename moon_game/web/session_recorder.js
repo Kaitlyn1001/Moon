@@ -79,6 +79,11 @@ const SessionRec = {
     const part = withGame ? (this.micStream ? "mix" : "game") : "mic";
 
     const r = await api("/api/rec/start", { part, game_id: gameId });
+    if (r && r.error === "covered") {      // the window that plays the game already records a microphone
+      this.micStream.getTracks().forEach((t) => t.stop()); this.micStream = null;
+      return null;
+    }
+    this.gameId = gameId;
     if (!r || !r.ok) { if (this.micStream) this.micStream.getTracks().forEach((t) => t.stop()); throw new Error("the game server didn't open a file"); }
     Object.assign(this, { id: r.id, name: r.name, folder: r.folder, part, bytes: 0, sent: 0, _pending: [], _upload: Promise.resolve() });
 
@@ -131,7 +136,11 @@ const SessionRec = {
     let o = 0; for (const c of chunks) { body.set(c, o); o += c.length; }
     const id = this.id;
     this._upload = this._upload.then(() => fetch(`/api/rec/chunk?id=${id}`, { method: "POST", body })
-      .then((r) => r.json()).then((j) => { if (j.ok) this.sent = j.bytes; else throw new Error(j.error); })
+      .then((r) => r.json()).then((j) => {
+        if (j.ok) this.sent = j.bytes;
+        else if (j.error === "no_recording") { if (this.id === id && this.onDropped) this.onDropped(); }   // closed by the server
+        else throw new Error(j.error);
+      })
       .catch((e) => { this._pending.unshift(body); if (this.onError) this.onError(e); }));
     return this._upload;
   },
@@ -184,8 +193,9 @@ const SessionRec = {
     this.worker.terminate(); this.worker = null;
     await this._send();
     if (this._pending.length) await this._send();          // one more try for anything that failed
-    await api("/api/rec/stop", { id: this.id }).catch(() => {});
-    const res = { name: this.name, folder: this.folder, bytes: this.bytes, seconds };
+    const done = await api("/api/rec/stop", { id: this.id }).catch(() => null);
+    const res = { name: this.name, folder: this.folder, bytes: this.bytes, seconds,
+                  empty: !!(done && done.empty), dropped: !!(done && done.error === "no_recording") };
     this.id = null; this.nodes = {};
     return res;
   },
@@ -285,8 +295,12 @@ const SessionRec = {
     clearInterval(timer);
     try {
       const r = await SessionRec.stop();
-      status(`Saved ${fmtTime(r.seconds)} (${fmtSize(r.bytes)}): ${r.name}`);
-      if (why === "auto" && typeof toast === "function") toast(`Recording saved: ${r.name}`, 5000);
+      if (r.dropped) status("Not recording here: the window that plays the game records the microphone.");
+      else if (r.empty) status("Nothing was recorded, so no file was kept.");
+      else {
+        status(`Saved ${fmtTime(r.seconds)} (${fmtSize(r.bytes)}): ${r.name}`);
+        if (why === "auto" && typeof toast === "function") toast(`Recording saved: ${r.name}`, 5000);
+      }
     } catch (e) { status("Stopping failed: " + e.message, true); }
     $("#recToggle").disabled = false;
     paint();
@@ -306,6 +320,12 @@ const SessionRec = {
     }
     if (!auto()) return;
     const live = LIVE.includes(ph);
+    // A new game while this window was recording the last one (it may never have seen the short "setup" state,
+    // e.g. a window in the background): close that file and start the new game's
+    if (live && SessionRec.active && st.game_id && SessionRec.gameId && st.game_id !== SessionRec.gameId) {
+      stopRec("auto").then(() => startRec("auto"));
+      return;
+    }
     if (live && !SessionRec.active && (was === null || !LIVE.includes(was))) startRec("auto");
     else if (!live && SessionRec.active && was !== null && LIVE.includes(was)) stopRec("auto");
   };
@@ -334,6 +354,7 @@ const SessionRec = {
     show();
     el.oninput = () => { show(); store.set("moonRec" + id.slice(4), el.value); SessionRec.setLevels(...levels()); };
   }
+  SessionRec.onDropped = () => stopRec("dropped");
   SessionRec.onError = () => status("The game server didn't get the last part yet; trying again…", true);
   $("#recToggle").onclick = () => SessionRec.active ? stopRec("button") : startRec("button");
   window.addEventListener("beforeunload", (e) => { if (SessionRec.active) { e.preventDefault(); e.returnValue = "A recording is running."; } });

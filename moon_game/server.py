@@ -227,16 +227,38 @@ def npc_light_level(npc, level):
     return bridge.send(NPC_LIGHTS, f"NPCL {npc.upper()} {int(max(0, min(100, level)))}")
 
 
-_recs = {}                 # recording id -> {"path", "bytes"}
+_recs = {}                 # recording id -> {"path", "bytes", "part", "gid", "t"}
 _recs_lock = threading.Lock()
+REC_EMPTY_BYTES = 4096     # smaller than this at Stop = nothing was recorded (an MP3 header or a few frames): deleted
+
+
+def _rec_drop(rid):
+    """Close an open recording and delete its file (another window covers it)."""
+    r = _recs.pop(rid, None)
+    if r:
+        try:
+            os.remove(r["path"])
+        except OSError:
+            pass
+        engine._log("recording_dropped", file=os.path.basename(r["path"]), bytes=r["bytes"])
 
 
 def rec_start(part, game_id=None):
-    """A new MP3 in REC_DIR: moon-<date>_<time>[-<game>]-<part>.mp3 (part: mix = game sound + mic, game, mic)."""
+    """A new MP3 in REC_DIR: moon-<date>_<time>[-<game>]-<part>.mp3 (part: mix = game sound + mic, game, mic).
+    One microphone per game (2026-12-08: the iPad and the PC each made a file): while the window that plays the game
+    records game sound + a mic ("mix"), no other window records a mic for that game; a "mic" recording only seconds
+    old when a "mix" starts is dropped (both start together at Start)."""
     part = part if part in ("mix", "game", "mic") else "mix"
+    gid = "".join(ch for ch in str(game_id or "") if ch.isalnum())[:10]
+    with _recs_lock:
+        if gid and part == "mic" and any(r["gid"] == gid and r["part"] == "mix" for r in _recs.values()):
+            return {"ok": False, "error": "covered"}
+        if gid and part == "mix":
+            for rid in [k for k, r in _recs.items()
+                        if r["gid"] == gid and r["part"] == "mic" and time.time() - r["t"] < 30]:
+                _rec_drop(rid)
     os.makedirs(REC_DIR, exist_ok=True)
     stamp = time.strftime("%Y-%m-%d_%H-%M-%S")
-    gid = "".join(ch for ch in str(game_id or "") if ch.isalnum())[:10]
     base = f"moon-{stamp}" + (f"-{gid}" if gid else "") + f"-{part}"
     name, k = base + ".mp3", 2
     while os.path.exists(os.path.join(REC_DIR, name)):
@@ -245,7 +267,7 @@ def rec_start(part, game_id=None):
     open(path, "wb").close()
     rid = uuid.uuid4().hex[:12]
     with _recs_lock:
-        _recs[rid] = {"path": path, "bytes": 0}
+        _recs[rid] = {"path": path, "bytes": 0, "part": part, "gid": gid, "t": time.time()}
     engine._log("recording_start", file=name, part=part)
     return {"ok": True, "id": rid, "name": name, "folder": REC_DIR}
 
@@ -266,8 +288,16 @@ def rec_stop(rid):
         r = _recs.pop(rid, None)
     if not r:
         return {"ok": False, "error": "no_recording"}
-    engine._log("recording_stop", file=os.path.basename(r["path"]), bytes=r["bytes"])
-    return {"ok": True, "name": os.path.basename(r["path"]), "bytes": r["bytes"], "folder": REC_DIR}
+    name = os.path.basename(r["path"])
+    if r["bytes"] < REC_EMPTY_BYTES:
+        try:
+            os.remove(r["path"])
+        except OSError:
+            pass
+        engine._log("recording_empty", file=name, bytes=r["bytes"])
+        return {"ok": True, "empty": True, "name": name, "bytes": r["bytes"], "folder": REC_DIR}
+    engine._log("recording_stop", file=name, bytes=r["bytes"])
+    return {"ok": True, "name": name, "bytes": r["bytes"], "folder": REC_DIR}
 
 
 def npc_light_fade(npc, start, end, seconds=0.6):

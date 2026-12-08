@@ -385,6 +385,11 @@ Nov 9–15 2026) so work can continue on any machine.
   without it, **no microphone** (2026-12-08: on the iPad's https page the built-in mic had stayed open all game). The
   device's own mic is recorded only if picked in the Record window. Outside recording, the mic is open only while
   the player talks (mic button / Space). `SessionRec.start` can't run twice at once (`_starting`).
+- **No extra files** (2026-12-08; a game had left 3: an empty leftover + a -mix and a -mic): `rec_stop` deletes a file
+  under 4 KB (nothing recorded); one microphone per game (`rec_start`: a "mic" is refused while that game's "mix" runs,
+  a "mic" under 30 s old is dropped when a "mix" starts; the page then stops quietly, `onDropped`); a window still
+  recording an older game id closes it and starts the new game's file. **One file per game** = the game sound and the
+  DJI mic on the same device (DJI receiver in the iPad when the iPad plays); iPad playing + DJI on the PC = -game + -mic.
 - **The game's Pause pauses the recording** (2026-12-08; `SessionRec.setPaused`, from `onState` on `S.paused`, in every
   window): nothing is written while paused, Resume carries on in the same file; the badge shows "PAUSED" in grey and
   the time leaves out the paused part.
