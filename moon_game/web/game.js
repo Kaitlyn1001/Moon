@@ -771,8 +771,11 @@ function micButton(el, target) {
 // (Not while typing in a text box, where Space is just a space.)
 let spaceHeld = false;
 const typingIn = (el) => el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
+// Space in an EMPTY question / name box talks too (on the iPad with a keyboard the cursor stays in the box after a tap,
+// so Space only typed spaces, 2026-12-08); with text in the box, Space is a space.
+const emptyTalkBox = (el) => el && ["txt", "nameInput"].includes(el.id) && !el.value;
 document.addEventListener("keydown", async (e) => {
-  if (e.code !== "Space" || typingIn(e.target)) return;
+  if (e.code !== "Space" || (typingIn(e.target) && !emptyTalkBox(e.target))) return;
   e.preventDefault();                    // no page scroll, no "click" on a focused button
   if (e.repeat || spaceHeld) return;
   if (document.activeElement && document.activeElement.tagName === "BUTTON") document.activeElement.blur();

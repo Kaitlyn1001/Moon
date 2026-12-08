@@ -625,10 +625,16 @@ def make_ask_script(text, bot_id=None, record=True):
     away = engine.away_bot()
     # On a trip, only the partner out with the player talks: the others are elsewhere and
     # can't hear (playtest: the Detective answered from the square while the Reporter was out).
+    # At the square, only the partners standing there can answer: one out at a place (e.g. resting at the Garden)
+    # can't hear, even when the player names it ("the Detective is resting at the Garden" made the Detective
+    # answer from the Garden, 2026-12-08)
+    here = [b for b in C.BOT_IDS if st["bots"].get(b, {}).get("location") == "square"] or list(C.BOT_IDS)
     if away:
         leader = away
     else:
-        leader = D.detect_addressed_bot(text) or (bot_id if bot_id in C.BOTS else None) or st["selected_bot_id"]
+        named = D.detect_addressed_bot(text)
+        leader = next((b for b in (named, bot_id if bot_id in C.BOTS else None, st["selected_bot_id"]) if b in here),
+                      C.DISCUSSION_LEADER if C.DISCUSSION_LEADER in here else here[0])
     mode = "final_discussion" if phase in ("final_discussion", "answer_confirmation") else "answer"
     decided = (mode == "answer" and "?" not in text and re.search(C.DECISION_RE, text, re.I)
                and not st.get("visit") and not st.get("huddle_wait"))
@@ -638,12 +644,13 @@ def make_ask_script(text, bot_id=None, record=True):
     if recap:
         # "What do we know right now?" — one partner gives the whole organised picture
         mode = "recap"
-        if not (D.detect_addressed_bot(text) or bot_id in C.BOTS or away):
+        if not (D.detect_addressed_bot(text) or bot_id in C.BOTS or away) and C.DISCUSSION_LEADER in here:
             leader = C.DISCUSSION_LEADER
     items = [{"speaker": leader, "kind": "llm", "mode": mode, "player_question": text}]
-    # One partner answers properly; the others only add a quick aside (playtest: everyone answered in full)
+    # One partner answers properly; the others only add a quick aside (playtest: everyone answered in full).
+    # Only partners at the square with the player chime in.
     n = 0 if (away or recap or decided) else int(conv().get("followups", 0))
-    others = [b for b in C.BOT_IDS if b != leader and not bot_cfg["bots"][b].get("muted")]
+    others = [b for b in C.BOT_IDS if b != leader and b in here and not bot_cfg["bots"][b].get("muted")]
     start = len(st["transcript"]) % max(1, len(others))
     for i in range(min(n, len(others))):
         items.append({"speaker": others[(start + i) % len(others)], "kind": "llm", "mode": "chime"})

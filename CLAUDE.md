@@ -374,6 +374,10 @@ Nov 9–15 2026) so work can continue on any machine.
   listening **waits** instead of being skipped. Typing (name or question) cancels listening (`Recorder.cancel`).
   The voice input uses the game's own audio engine (`Speech.ctx`): a new AudioContext made after the tap's
   `await` stayed suspended on the iPad, so nothing was heard. `stt_request` is logged per voice request.
+  Holding Space in an EMPTY question / name box also talks (iPad keyboard: the cursor stays in the box).
+- **Who answers at the square (2026-12-08)**: `server.make_ask_script` picks the answering partner and the chimes only
+  from partners standing at the square when the player is there (`here`); naming one who is out ("the Detective is
+  resting at the Garden") no longer makes it answer from there. With a partner out with the player, only it answers.
 - **iPad audio**: voices and sound effects now play as Web Audio buffers (`Speech._decode` / `_playBuffer`, sfx via
   `_sfxBuffer`), not new `<audio>` elements. iOS refused or interrupted those without a tap, and the line was then taken
   as finished ("fast-forward"); one media element could also pause another. Pause suspends the audio engine
