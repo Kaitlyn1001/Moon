@@ -380,6 +380,10 @@ Nov 9–15 2026) so work can continue on any machine.
   `await` stayed suspended on the iPad, so nothing was heard. `stt_request` is logged per voice request.
   Space on the iPad's keyboard never worked; Space was then removed altogether (see "Talk by tapping the big
   microphone"). `/api/client_log` (small page diagnostics into the game log) is still there, unused.
+- **A speaker connected to the iPad (2026-12-09)**: after the mic is used Safari stays in "play and record" and plays
+  through the iPad's own speaker. `common.js` `AudioRoute` sets `navigator.audioSession.type` to "playback" (page load,
+  after the mic closes, after the Record window lists mics) and "play-and-record" only while listening (Safari 16.4+;
+  no-op elsewhere). Not yet tested on the real iPad.
 - **Who answers at the square (2026-12-08)**: `server.make_ask_script` picks the answering partner and the chimes only
   from partners standing at the square when the player is there (`here`); naming one who is out ("the Detective is
   resting at the Garden") no longer makes it answer from there. With a partner out with the player, only it answers.
