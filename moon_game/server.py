@@ -823,6 +823,9 @@ class Handler(BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length") or 0)
             audio = self.rfile.read(n) if n else b""
             text, err = stt(audio, self.headers.get("Content-Type") or "audio/webm")
+            # One line per voice request, to see where voice input stops (2026-12-08: the iPad "didn't react")
+            engine._log("stt_request", bytes=len(audio), words=len((text or "").split()), error=err,
+                        client=self.client_address[0])
             return self._send(200 if text is not None else 503, {"text": text} if text is not None else {"error": err})
         b = self._json()
         try:
