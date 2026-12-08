@@ -1,17 +1,17 @@
-// Session recording. The game's own sound (every voice, sound effect and background loop: everything that goes
-// through Speech.out) and/or a microphone (the DJI Mic 3 receiver) are encoded to MP3 in this page and sent to the
-// game server, which saves them in the "recordings" folder on the game computer (2026-12-06: one file per game).
-//
-// Automatic (default on, per device): recording starts when a game starts and stops when it ends (or on Restart).
-//   - the window that plays the game (it makes the sound) records game sound + the microphone, if it can open
-//     one: "…-mix.mp3", or "…-game.mp3" without a mic (the iPad: Safari allows no mic on plain http)
-//   - another open window (e.g. the PC while the iPad plays) records only its microphone: "…-mic.mp3"
-//   Files of the same game share the date, time and game id at the start of their names.
+// Session recording: one MP3 per game, made by the window that plays the game, saved by the game server in the
+// "recordings" folder on the game computer.
+//   - the game's own sound, taken inside the page (every voice, sound effect and background loop: everything that
+//     goes through Speech.out), never through a microphone
+//   - the player's voice, ONLY while they talk to the game (hold Space / the mic button): the same microphone
+//     stream the voice input uses (author, 2026-12-08: the DJI mic had been open all game and recorded the
+//     speakers as well). The microphone is the one chosen in the Record window (the DJI receiver when found),
+//     and voice input uses it too.
+// Automatic (default on, per device): starts when a game starts and stops when it ends (or on Restart).
 // The Record window (gear menu) also has a manual Start / Stop.
 //
-// Mix:  Speech.out ──► gameGain ─┐
-//                                 ├─► tap (ScriptProcessor) ─► mp3_worker.js ─► server ─► recordings/…mp3
-//       mic ──────────► micGain ──┘
+// Mix:  Speech.out ──────────────────► gameGain ─┐
+//                                                 ├─► tap (ScriptProcessor) ─► mp3_worker.js ─► server ─► …mp3
+//       voice-input mic (while talking) ► micGain ─┘
 // The microphone is never sent to the speakers (no feedback); the tap's own output is silent.
 
 const SessionRec = {
@@ -74,17 +74,13 @@ const SessionRec = {
     // Before any tap the browser keeps the audio engine stopped and resume() waits: don't wait for it (the
     // recording runs as soon as the engine does)
     if (ac.state === "suspended") { try { await Promise.race([ac.resume(), new Promise((r) => setTimeout(r, 500))]); } catch (e) {} }
-    this.micStream = await this._openMic(micId);
-    if (!withGame && !this.micStream) return null;
-    const part = withGame ? (this.micStream ? "mix" : "game") : "mic";
+    if (!withGame) return null;            // only the window that plays the game records (the player talks there)
+    this.micId = micId;                    // "none" = don't record the player's voice
+    const part = micId === "none" ? "game" : "mix";
 
     const r = await api("/api/rec/start", { part, game_id: gameId });
-    if (r && r.error === "covered") {      // the window that plays the game already records a microphone
-      this.micStream.getTracks().forEach((t) => t.stop()); this.micStream = null;
-      return null;
-    }
     this.gameId = gameId;
-    if (!r || !r.ok) { if (this.micStream) this.micStream.getTracks().forEach((t) => t.stop()); throw new Error("the game server didn't open a file"); }
+    if (!r || !r.ok) throw new Error("the game server didn't open a file");
     Object.assign(this, { id: r.id, name: r.name, folder: r.folder, part, bytes: 0, sent: 0, _pending: [], _upload: Promise.resolve() });
 
     // The encoder
@@ -103,12 +99,10 @@ const SessionRec = {
       out.connect(n.game); n.game.connect(n.mix);
       n.gameMeter = ac.createAnalyser(); n.gameMeter.fftSize = 1024; n.game.connect(n.gameMeter);
     }
-    if (this.micStream) {
-      n.micSrc = ac.createMediaStreamSource(this.micStream);
-      n.mic = ac.createGain(); n.mic.gain.value = micLevel;
-      n.micSrc.connect(n.mic); n.mic.connect(n.mix);
-      n.micMeter = ac.createAnalyser(); n.micMeter.fftSize = 1024; n.mic.connect(n.micMeter);
-    }
+    // The voice: connected only while the player talks (talk(), called by the voice input)
+    n.mic = ac.createGain(); n.mic.gain.value = micLevel;
+    n.mic.connect(n.mix);
+    n.micMeter = ac.createAnalyser(); n.micMeter.fftSize = 1024; n.mic.connect(n.micMeter);
     n.tap = ac.createScriptProcessor(4096, 2, 2);
     n.tap.onaudioprocess = (ev) => {
       if (!this.active || this.paused) return;
@@ -160,6 +154,30 @@ const SessionRec = {
     return Math.max(0, Math.round((Date.now() - this.started - this._pausedMs - pausedNow) / 1000));
   },
 
+  // The microphone the voice input should use: the one chosen for recording ("" = the device's default)
+  voiceMicId() {
+    let v = this.micId;
+    if (v === undefined) { try { v = localStorage.getItem("moonRecMic") || ""; } catch (e) { v = ""; } }
+    return v === "none" ? "" : (v || "");
+  },
+
+  // The player starts / stops talking to the game. stream: the voice input's own microphone stream; "open": the
+  // voice input has none to share (the browser's speech recognition), so open the microphone here; null: done.
+  async talk(stream) {
+    const n = this.nodes;
+    const seq = this._talkSeq = (this._talkSeq || 0) + 1;
+    if (n.micSrc) { try { n.micSrc.disconnect(); } catch (e) {} n.micSrc = null; }
+    if (this._ownMic) { this._ownMic.getTracks().forEach((t) => t.stop()); this._ownMic = null; }
+    if (!stream || !this.active || !n.mic || this.micId === "none") return;
+    if (stream === "open") {
+      stream = await this._openMic(this.voiceMicId());
+      if (!stream) return;
+      if (seq !== this._talkSeq || !this.active) { stream.getTracks().forEach((t) => t.stop()); return; }   // already done talking
+      this._ownMic = stream;
+    }
+    try { n.micSrc = Speech.ctx.createMediaStreamSource(stream); n.micSrc.connect(n.mic); } catch (e) {}
+  },
+
   setLevels(gameLevel, micLevel) {
     if (this.nodes.game) this.nodes.game.gain.value = gameLevel;
     if (this.nodes.mic) this.nodes.mic.gain.value = micLevel;
@@ -186,8 +204,7 @@ const SessionRec = {
     const n = this.nodes;
     try { if (n.game) Speech.out.disconnect(n.game); } catch (e) {}
     try { n.mix.disconnect(); n.tap.disconnect(); n.silent.disconnect(); if (n.micSrc) n.micSrc.disconnect(); } catch (e) {}
-    if (this.micStream) this.micStream.getTracks().forEach((t) => t.stop());
-    this.micStream = null;
+    if (this._ownMic) { this._ownMic.getTracks().forEach((t) => t.stop()); this._ownMic = null; }
     await new Promise((r) => { this._onFlushed = r; this.worker.postMessage({ cmd: "flush" }); setTimeout(r, 5000); });
     this._onFlushed = null;
     this.worker.terminate(); this.worker = null;
@@ -214,14 +231,14 @@ const SessionRec = {
   const status = (t, bad) => { lastStatus = t; $("#recStatus").textContent = t; $("#recStatus").classList.toggle("bad", !!bad); };
   const levels = () => [Number($("#recGameLvl").value) / 100, Number($("#recMicLvl").value) / 100];
   const auto = () => $("#recAuto").checked;
-  // The microphone chosen in the Record window on this device; if none was ever chosen, the DJI receiver when it is
-  // plugged in, else NO microphone. Never the device's own mic by default (2026-12-08: on the iPad's https page the
-  // built-in mic stayed open all game, recording while nobody held the mic button).
+  // The microphone for the player's voice (recorded only while they talk; voice input uses it too): the one chosen
+  // in the Record window on this device; if none was ever chosen, the DJI receiver when it is plugged in, else the
+  // device's default microphone. "none" = don't record the voice.
   const micChoice = async () => {
     const v = store.get("moonRecMic", "");
     if (v) return v;
-    try { const dji = (await SessionRec.listMics()).find((m) => SessionRec.isDji(m.label)); return dji ? dji.deviceId : "none"; }
-    catch (e) { return "none"; }
+    try { const dji = (await SessionRec.listMics()).find((m) => SessionRec.isDji(m.label)); return dji ? dji.deviceId : ""; }
+    catch (e) { return ""; }
   };
 
   async function fillMics() {
@@ -235,10 +252,10 @@ const SessionRec = {
         o.value = m.deviceId; o.textContent = m.label || "Microphone";
         sel.appendChild(o);
       }
-      const none = document.createElement("option"); none.value = "none"; none.textContent = "No microphone (game sound only)";
+      const none = document.createElement("option"); none.value = "none"; none.textContent = "Don't record my voice (game sound only)";
       sel.appendChild(none);
       const dji = mics.find((m) => SessionRec.isDji(m.label));
-      sel.value = keep && [...sel.options].some((o) => o.value === keep) ? keep : (dji ? dji.deviceId : "none");
+      sel.value = keep && [...sel.options].some((o) => o.value === keep) ? keep : (dji ? dji.deviceId : (mics[0] ? mics[0].deviceId : "none"));
       $("#recDjiHint").classList.toggle("hidden", !!dji || !mics.length);
       $("#recNoMicHint").classList.toggle("hidden", mics.length > 0);
     } catch (e) {
@@ -260,7 +277,7 @@ const SessionRec = {
     $("#recBadgeTime").textContent = fmtTime(s);
     $("#recBadgeLabel").textContent = SessionRec.paused ? "PAUSED" : "REC";
     $("#recBadge").classList.toggle("paused", SessionRec.paused);
-    const what = { mix: "game sound + microphone", game: "game sound", mic: "microphone" }[SessionRec.part];
+    const what = SessionRec.micId === "none" ? "game sound" : "game sound + your voice while you talk";
     status(SessionRec.paused ? `Paused with the game (${fmtTime(s)} recorded) · carries on into the same file at Resume`
                              : `Recording ${what}… ${fmtTime(s)} · ${fmtSize(SessionRec.sent)} saved`);
     const l = SessionRec.levels();
@@ -276,16 +293,16 @@ const SessionRec = {
       const [gameLevel, micLevel] = levels();
       const name = await SessionRec.start({ withGame: playsGame, micId: await micChoice(), gameLevel, micLevel,
                                             gameId: (typeof S !== "undefined" && S) ? S.game_id : undefined });
-      if (!name) { if (why === "button") status("Nothing to record here: no microphone, and another window plays the game.", true); return; }
+      if (!name) { if (why === "button") status("This window doesn't play the game: the window that plays it records (game sound + your voice while you talk).", true); return; }
       if (typeof S !== "undefined" && S && S.paused) SessionRec.setPaused(true);
       timer = setInterval(tick, 200);
       paint(); tick();
       // Say what is being recorded: "game sound only" was easy to miss (2026-12-08: the iPad recorded no mic and
       // the player only found out afterwards)
       if (why !== "button" && typeof toast === "function") {
-        toast(SessionRec.part === "game"
-          ? "● Recording game sound only, no microphone. To add yours: ⚙ → Record audio… → choose the microphone."
-          : SessionRec.part === "mix" ? "● Recording: game sound + microphone" : "● Recording this microphone", SessionRec.part === "game" ? 7000 : 3000);
+        toast(SessionRec.micId === "none"
+          ? "● Recording game sound only (your voice is off: ⚙ → Record audio… → choose the microphone)"
+          : "● Recording: game sound + your voice while you talk", SessionRec.micId === "none" ? 7000 : 3000);
       }
     } catch (e) {
       status("Couldn't start recording: " + e.message, true);
@@ -349,11 +366,10 @@ const SessionRec = {
   $("#recBadge").addEventListener("click", open);
   $("#recClose").onclick = () => $("#recModal").classList.add("hidden");
   $("#recRefresh").onclick = fillMics;
-  // Choosing another microphone while recording takes effect at once: that file is closed and a new one starts
-  // (before, the choice only counted from the next game)
-  $("#recMic").onchange = async () => {
+  // Choosing another microphone counts from the next time the player talks (also while recording)
+  $("#recMic").onchange = () => {
     store.set("moonRecMic", $("#recMic").value);
-    if (SessionRec.active) { await stopRec("switch"); await startRec("switch"); }
+    if (SessionRec.active) SessionRec.micId = $("#recMic").value;
   };
   $("#recAuto").checked = store.get("moonRecAuto", "1") === "1";
   $("#recAuto").onchange = () => store.set("moonRecAuto", $("#recAuto").checked ? "1" : "0");

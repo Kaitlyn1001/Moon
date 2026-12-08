@@ -372,6 +372,13 @@ Nov 9–15 2026) so work can continue on any machine.
   path stays as a fallback. Background loops are still `<audio>` elements.
 
 ## Recordings saved by the game server (2026-12-06; replaces the file picker)
+- **What is recorded (author, 2026-12-08; replaces the "what each window records" and DJI-default lines below):**
+  one file per game (`-mix`), made only by the window that plays the game: the game sound taken inside the page
+  (`Speech.out`) + the player's voice **only while they talk** (Space / mic button). The voice input's own mic stream
+  is handed to `SessionRec.talk(stream)` (`Recorder._startServer`; the browser recognition engine shares no stream, so
+  `talk("open")` opens the mic itself) and `talk(null)` when they stop. The DJI mic had been open all game and
+  recorded the speakers. The mic chosen in the Record window (DJI auto-picked, else the default; "Don't record my
+  voice" = `-game`) is also the voice input's mic (`SessionRec.voiceMicId`). Other windows record nothing.
 - Recordings go to `Moon/recordings/` on the game computer (`server.REC_DIR`, env `REC_DIR` overrides; gitignored),
   sent by the page in ~1.5 s pieces (`/api/rec/start`, `/api/rec/chunk?id=`, `/api/rec/stop`), so a closed page
   keeps what was recorded. Names: `moon-<date>_<time>-<game id>-<part>.mp3`.

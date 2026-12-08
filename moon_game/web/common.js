@@ -428,6 +428,7 @@ const Recorder = {
   stop() {
     if (!this.active) return;
     this.active = false;
+    if (this.engine === "browser" && typeof SessionRec !== "undefined") SessionRec.talk(null);
     if (this.engine === "browser") {
       const rec = this.rec;
       rec.onend = () => this.onState(false, this.finalText.trim(), this.error && SR_ERRORS[this.error]);
@@ -454,12 +455,15 @@ const Recorder = {
     this.rec.onend = () => {
       if (!this.active) return;
       this.active = false;
+      if (typeof SessionRec !== "undefined") SessionRec.talk(null);
       // The browser engine refused to work here: switch to recording + server transcription
       if (["service-not-allowed", "network"].includes(this.error) && navigator.mediaDevices) this.engine = "server";
       this.onState(false, this.finalText.trim(), this.error && SR_ERRORS[this.error]);
     };
     this.active = true;
     try { this.rec.start(); } catch (e) { this.active = false; return false; }
+    // The browser's recognition shares no stream: the session recording opens the microphone while the player talks
+    if (typeof SessionRec !== "undefined") SessionRec.talk("open");
     this.onState(true);
     return true;
   },
@@ -470,12 +474,18 @@ const Recorder = {
       this.onState(false, "", `The microphone only works on the game's secure address. Open http://${location.hostname}:${location.port || 80}/ipad on this device and follow the steps.`);
       return false;
     }
+    // The microphone chosen in the Record window (the DJI receiver), else the default one
+    const rec = typeof SessionRec !== "undefined" ? SessionRec : null;
+    const micId = rec ? rec.voiceMicId() : "";
+    const opts = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: micId ? { ...opts, deviceId: { exact: micId } } : opts }); }
+      catch (e) { if (!micId) throw e; stream = await navigator.mediaDevices.getUserMedia({ audio: opts }); }   // unplugged: default
     } catch (e) {
       this.onState(false, "", SR_ERRORS["not-allowed"]);
       return false;
     }
+    if (rec) rec.talk(stream);          // the session recording takes the voice while the player talks
     // Raw samples straight from the microphone (no codec), so the server gets a plain WAV file
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
     const src = ctx.createMediaStreamSource(stream);
@@ -509,6 +519,7 @@ const Recorder = {
   async _finishServer() {
     const m = this.media;
     this.media = null;
+    if (typeof SessionRec !== "undefined") SessionRec.talk(null);
     try { m.proc.disconnect(); m.src.disconnect(); } catch (e) {}
     m.stream.getTracks().forEach((t) => t.stop());
     m.ctx.close().catch(() => {});
