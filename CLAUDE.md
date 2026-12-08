@@ -374,6 +374,10 @@ Nov 9–15 2026) so work can continue on any machine.
   (`-game`, e.g. the iPad: Safari allows no mic on http); any other open window → its microphone only (`-mic`, e.g.
   the PC with the DJI receiver while the iPad plays). Same game → same date/time/game id prefix, to line up in editing.
 - With no microphone ever chosen on a device, the DJI receiver ("Wireless Mic Rx" on Windows) is used when plugged in.
+- **The game's Pause pauses the recording** (2026-12-08; `SessionRec.setPaused`, from `onState` on `S.paused`, in every
+  window): nothing is written while paused, Resume carries on in the same file; the badge shows "PAUSED" in grey and
+  the time leaves out the paused part.
+- iPad + DJI mic: the receiver goes in the PC; open the PC's game page first, the iPad last (the latest window plays).
 
 ## Running
 - Mac (author's): a LaunchAgent keeps http://localhost:8020 running; restart with `moon_game/start.sh`.

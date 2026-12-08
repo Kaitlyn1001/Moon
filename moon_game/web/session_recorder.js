@@ -22,7 +22,10 @@ const SessionRec = {
   folder: "",
   worker: null,
   started: 0,
-  bytes: 0,              // MP3 bytes made
+  paused: false,         // the game is paused: nothing is written (the same file carries on at Resume)
+  _pausedAt: 0,
+  _pausedMs: 0,
+  bytes: 0,            // MP3 bytes made
   sent: 0,               // MP3 bytes the server has saved
   KBPS: 192,
   nodes: {},
@@ -95,7 +98,7 @@ const SessionRec = {
     }
     n.tap = ac.createScriptProcessor(4096, 2, 2);
     n.tap.onaudioprocess = (ev) => {
-      if (!this.active) return;
+      if (!this.active || this.paused) return;
       const ib = ev.inputBuffer;
       const left = new Float32Array(ib.getChannelData(0));
       const right = new Float32Array(ib.numberOfChannels > 1 ? ib.getChannelData(1) : ib.getChannelData(0));
@@ -106,6 +109,7 @@ const SessionRec = {
 
     this.active = true;
     this.started = Date.now();
+    this.paused = false; this._pausedMs = 0;
     this._timer = setInterval(() => this._send(), 1500);
     return this.name;
   },
@@ -122,6 +126,21 @@ const SessionRec = {
       .then((r) => r.json()).then((j) => { if (j.ok) this.sent = j.bytes; else throw new Error(j.error); })
       .catch((e) => { this._pending.unshift(body); if (this.onError) this.onError(e); }));
     return this._upload;
+  },
+
+  // Pause / resume with the game (the paused time is left out of the file)
+  setPaused(on) {
+    on = !!on;
+    if (!this.active || on === this.paused) return;
+    this.paused = on;
+    if (on) this._pausedAt = Date.now();
+    else this._pausedMs += Date.now() - this._pausedAt;
+  },
+
+  // Seconds recorded so far, paused time not counted
+  seconds() {
+    const pausedNow = this.paused ? Date.now() - this._pausedAt : 0;
+    return Math.max(0, Math.round((Date.now() - this.started - this._pausedMs - pausedNow) / 1000));
   },
 
   setLevels(gameLevel, micLevel) {
@@ -143,9 +162,10 @@ const SessionRec = {
   // Stops, finishes the MP3 and closes the file on the server. Returns {name, folder, bytes, seconds}.
   async stop() {
     if (!this.active) return null;
+    const seconds = this.seconds();
     this.active = false;
+    this.paused = false;
     clearInterval(this._timer);
-    const seconds = Math.round((Date.now() - this.started) / 1000);
     const n = this.nodes;
     try { if (n.game) Speech.out.disconnect(n.game); } catch (e) {}
     try { n.mix.disconnect(); n.tap.disconnect(); n.silent.disconnect(); if (n.micSrc) n.micSrc.disconnect(); } catch (e) {}
@@ -217,10 +237,13 @@ const SessionRec = {
 
   function tick() {
     if (!SessionRec.active) return;
-    const s = Math.round((Date.now() - SessionRec.started) / 1000);
+    const s = SessionRec.seconds();
     $("#recBadgeTime").textContent = fmtTime(s);
+    $("#recBadgeLabel").textContent = SessionRec.paused ? "PAUSED" : "REC";
+    $("#recBadge").classList.toggle("paused", SessionRec.paused);
     const what = { mix: "game sound + microphone", game: "game sound", mic: "microphone" }[SessionRec.part];
-    status(`Recording ${what}… ${fmtTime(s)} · ${fmtSize(SessionRec.sent)} saved`);
+    status(SessionRec.paused ? `Paused with the game (${fmtTime(s)} recorded) · carries on into the same file at Resume`
+                             : `Recording ${what}… ${fmtTime(s)} · ${fmtSize(SessionRec.sent)} saved`);
     const l = SessionRec.levels();
     $("#recGameMeter").style.width = `${Math.round((l.game || 0) * 100)}%`;
     $("#recMicMeter").style.width = `${Math.round((l.mic || 0) * 100)}%`;
@@ -235,6 +258,7 @@ const SessionRec = {
       const name = await SessionRec.start({ withGame: playsGame, micId: await micChoice(), gameLevel, micLevel,
                                             gameId: (typeof S !== "undefined" && S) ? S.game_id : undefined });
       if (!name) { if (why === "button") status("Nothing to record here: no microphone, and another window plays the game.", true); return; }
+      if (typeof S !== "undefined" && S && S.paused) SessionRec.setPaused(true);
       timer = setInterval(tick, 200);
       paint(); tick();
       if (why === "auto" && typeof toast === "function") toast("● Recording started");
@@ -265,6 +289,11 @@ const SessionRec = {
     if (!st) return;
     const ph = st.phase, was = lastPhase;
     lastPhase = ph;
+    // The game's Pause pauses any recording (automatic or started by hand), in every window
+    if (SessionRec.active && !!st.paused !== SessionRec.paused) {
+      SessionRec.setPaused(st.paused);
+      if (typeof toast === "function") toast(st.paused ? "⏸ Recording paused" : "● Recording resumed");
+    }
     if (!auto()) return;
     const live = LIVE.includes(ph);
     if (live && !SessionRec.active && (was === null || !LIVE.includes(was))) startRec("auto");

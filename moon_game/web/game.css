@@ -269,6 +269,8 @@ body.cinema .stage .line.fading { opacity: 0; }
 .recBadge.hidden { display: none; }
 .recBadge .dot { width: calc(10 * var(--u)); height: calc(10 * var(--u)); border-radius: 50%; background: #fff; animation: recBlink 1.2s infinite; }
 @keyframes recBlink { 50% { opacity: .25; } }
+.recBadge.paused { background: #7a6a66; }
+.recBadge.paused .dot { animation: none; opacity: .6; }
 .recBox { max-width: min(640px, calc(100vw - 32px)); }
 .recRow { display: flex; align-items: center; gap: 10px; margin: 12px 0; flex-wrap: wrap; }
 .recLabel { width: 110px; flex: none; font-weight: 700; color: #4a3d3b; }
