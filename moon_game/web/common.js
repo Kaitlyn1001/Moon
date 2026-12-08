@@ -178,11 +178,12 @@ const Speech = {
           document.dispatchEvent(new CustomEvent("mouth", { detail: { speaker, level } }));
           this._ringLevel(speaker, level);
         }
-        raf = requestAnimationFrame(tick);
       };
-      const done = () => { cancelAnimationFrame(raf); URL.revokeObjectURL(url); document.dispatchEvent(new CustomEvent("mouth", { detail: { speaker, level: 0 } })); this._ringLevel(speaker, 0, true); resolve(true); };
+      const done = () => { clearInterval(raf); URL.revokeObjectURL(url); document.dispatchEvent(new CustomEvent("mouth", { detail: { speaker, level: 0 } })); this._ringLevel(speaker, 0, true); resolve(true); };
       a.onended = done; a.onerror = done; a.onpause = () => { if (!this.paused) done(); };   // a pause is not the end
-      a.play().then(tick).catch((e) => {
+      // A timer, not requestAnimationFrame: that stops when the window is minimised or behind another tab (the PC
+      // playing the sound for the iPad), and the ring then froze at one brightness (2026-12-09)
+      a.play().then(() => { raf = setInterval(tick, 50); tick(); }).catch((e) => {
         if (e && e.name === "NotAllowedError") this.onTtsError(speaker, "the browser blocked sound. Click anywhere on the page once to allow it.");
         done();
       });
@@ -224,11 +225,10 @@ const Speech = {
         const level = raw < 1.5 ? 0 : Math.min(100, (raw / this.peak) * 115);
         document.dispatchEvent(new CustomEvent("mouth", { detail: { speaker, level } }));
         this._ringLevel(speaker, level);
-        raf = requestAnimationFrame(tick);
       };
       const done = () => {
         if (fin) return; fin = true;
-        cancelAnimationFrame(raf);
+        clearInterval(raf);
         if (this.voice && this.voice.src === src) this.voice = null;
         try { src.disconnect(); analyser.disconnect(); } catch (e) {}
         document.dispatchEvent(new CustomEvent("mouth", { detail: { speaker, level: 0 } }));
@@ -238,6 +238,7 @@ const Speech = {
       src.onended = done;
       this.voice = { src };
       src.start();
+      raf = setInterval(tick, 50);     // (a timer, not requestAnimationFrame: see _eleven)
       tick();
     });
   },
@@ -256,6 +257,7 @@ const Speech = {
   // NPC lights board (about 11 updates a second; always the final 0)
   _ringLevel(speaker, level, force) {
     if (!/^(bot_|ben$|iris$|nora$)/.test(speaker)) return;
+    if (this.paused) level = 0;          // paused mid-line: the light goes dark instead of holding one brightness
     const now = performance.now();
     if (!force && now - this.lastLevelSent < 90) return;
     this.lastLevelSent = now;
