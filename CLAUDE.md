@@ -435,6 +435,10 @@ Nov 9–15 2026) so work can continue on any machine.
 - **Bot console → Background sounds**: a card per sound (`bots.js` `AMB_CARDS`): Volume, While someone speaks, Listen;
   the bell card also "Rings every" and "Ring once". Saved in `bot_config.json` → `ambience` (`server.AMBIENT_TRACKS`,
   `BELL_EVERY`); the Bell Tower starts from the Garden's saved levels.
+- **Played as Web Audio buffers** (2026-12-08; `common.js` `loopSound` / `_ambBuffer`): on the iPad the `<audio>` element
+  route ignored the gain (5% sounded as loud as 100%). Each file is decoded once at 22.05 kHz mono, cut to its first
+  3 min (`AMB_MAX_S`) with a 2 s cross-faded loop seam, cached per page. **`AMB_MASTER` = 0.5**: every background level
+  is half of what its slider says (author: lower overall). Measured: town_square at 100% ≈ -38 dB RMS, at 5% ≈ -61 dB.
 - **Pause** fades the loop and the bell out and pauses them (the bell's wait stops too); Resume plays on.
   A Bot console "▶ Listen" preview stops when the page is hidden or the Game tab is shown (`game.js` `showTab` →
   the frame's `stopAmbPreview`): the console is an iframe that stays loaded, and a forgotten preview had played on

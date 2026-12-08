@@ -603,22 +603,77 @@ function encodeWav(chunks, rate, outRate) {
 const AMB_FILE = { square: "town_square", bakery: "bakery", bell_tower: "garden", warehouse: "repair_shop",
                    garden: "garden", theater: "theater", bell: "bell" };
 
+// All background sounds are this much quieter than their slider says (author, 2026-12-08: "lower overall").
+const AMB_MASTER = 0.5;
+// Background sounds play as decoded Web Audio buffers, not <audio> elements: on the iPad an <audio> element's sound
+// ignored the gain (5% was as loud as 100%, 2026-12-08). To keep memory small on the iPad a loop is decoded at
+// 22.05 kHz, mixed to mono and cut to its first AMB_MAX_S seconds, with the end cross-faded into the start.
+const AMB_MAX_S = 180, AMB_RATE = 22050, AMB_XFADE_S = 2;
+const _ambBuffers = {};
+function _ambBuffer(file, loop) {
+  if (!_ambBuffers[file]) {
+    _ambBuffers[file] = (async () => {
+      const bytes = await (await fetch(`/web/sfx/${file}.mp3`)).arrayBuffer();
+      const dec = await new Promise((ok, bad) =>
+        new OfflineAudioContext(1, 1, AMB_RATE).decodeAudioData(bytes, ok, bad));
+      const ch = dec.numberOfChannels, rate = dec.sampleRate;
+      const xf = loop ? Math.floor(AMB_XFADE_S * rate) : 0;
+      const take = Math.min(dec.length, Math.floor(AMB_MAX_S * rate) + xf);
+      const len = Math.max(1, take - xf);
+      const buf = Speech.ctx.createBuffer(1, len, rate);
+      const outd = buf.getChannelData(0);
+      const chans = [...Array(ch).keys()].map((c) => dec.getChannelData(c));
+      const mono = (i) => { let s = 0; for (const d of chans) s += d[i]; return s / ch; };
+      for (let i = 0; i < len; i++) outd[i] = mono(i);
+      // the loop's end fades into its start, so the seam isn't heard
+      for (let i = 0; i < xf && i < len && len + i < take; i++) {
+        const t = i / xf;
+        outd[i] = outd[i] * t + mono(len + i) * (1 - t);
+      }
+      return buf;
+    })().catch((e) => { delete _ambBuffers[file]; throw e; });
+  }
+  return _ambBuffers[file];
+}
+
+// A background sound (a loop, or the bell once). Same shape as before: node.audio has paused / ended / onended /
+// pause(), node.set(level), node.play(), node.stop().
 function loopSound(name, loop = true) {
-  const a = new Audio(`/web/sfx/${AMB_FILE[name] || name}.mp3`);
-  a.loop = loop;
-  const node = { audio: a, gain: null, level: 0 };
-  try {
-    const out = Speech.audioOut();
-    if (Speech.ctx.state === "suspended") Speech.ctx.resume();
-    const src = Speech.ctx.createMediaElementSource(a);
-    node.gain = Speech.ctx.createGain();
-    node.gain.gain.value = 0;
-    src.connect(node.gain);
-    node.gain.connect(out);
-  } catch (e) { a.volume = 0; }
-  node.set = (v) => { node.level = v; if (node.gain) node.gain.gain.value = v; else a.volume = Math.min(1, v); };
-  node.play = () => { if (Speech.ctx && Speech.ctx.state === "suspended") Speech.ctx.resume(); return a.play().catch(() => {}); };
-  node.stop = () => { a.pause(); };
+  const file = AMB_FILE[name] || name;
+  const ctx = Speech.ctx || (Speech.audioOut(), Speech.ctx);
+  const out = Speech.audioOut();
+  const gain = ctx.createGain();
+  gain.gain.value = 0;
+  gain.connect(out);
+  const state = { paused: true, ended: false, onended: null, pause: () => halt() };
+  const node = { audio: state, gain, level: 0 };
+  let src = null, startedAt = 0, offset = 0, buf = null, seq = 0;
+  const halt = () => {
+    seq++;
+    if (src) {
+      if (buf) offset = (offset + ctx.currentTime - startedAt) % buf.duration;
+      try { src.onended = null; src.stop(); } catch (e) {}
+      src = null;
+    }
+    state.paused = true;
+  };
+  node.set = (v) => { node.level = v; gain.gain.value = v * AMB_MASTER; };
+  node.play = async () => {
+    if (!state.paused || state.ended) return;
+    state.paused = false;
+    const my = ++seq;
+    if (ctx.state === "suspended") ctx.resume().catch(() => {});
+    try { buf = await _ambBuffer(file, loop); } catch (e) { state.paused = true; return; }
+    if (my !== seq || state.paused) return;
+    src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = loop;
+    src.connect(gain);
+    if (!loop) src.onended = () => { src = null; state.paused = true; state.ended = true; if (state.onended) state.onended(); };
+    startedAt = ctx.currentTime;
+    src.start(0, loop ? offset % buf.duration : offset);
+  };
+  node.stop = () => { halt(); try { gain.disconnect(); } catch (e) {} };
   return node;
 }
 
