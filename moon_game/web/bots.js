@@ -317,6 +317,9 @@ function ambCardsHtml() {
     </div>`).join("");
 }
 
+// A preview stops when this page is hidden (another browser tab, or the Game tab: game.js calls stopAmbPreview)
+document.addEventListener("visibilitychange", () => { if (document.hidden) stopAmbPreview(); });
+
 function renderAmbience() {
   ambCardsHtml();
   $$(".ambcard").forEach((card) => {

@@ -408,6 +408,10 @@ Nov 9–15 2026) so work can continue on any machine.
 - **Bot console → Background sounds**: a card per sound (`bots.js` `AMB_CARDS`): Volume, While someone speaks, Listen;
   the bell card also "Rings every" and "Ring once". Saved in `bot_config.json` → `ambience` (`server.AMBIENT_TRACKS`,
   `BELL_EVERY`); the Bell Tower starts from the Garden's saved levels.
+- **Pause** fades the loop and the bell out and pauses them (the bell's wait stops too); Resume plays on.
+  A Bot console "▶ Listen" preview stops when the page is hidden or the Game tab is shown (`game.js` `showTab` →
+  the frame's `stopAmbPreview`): the console is an iframe that stays loaded, and a forgotten preview had played on
+  through Pause and Restart (2026-12-08).
 
 ## Running
 - Mac (author's): a LaunchAgent keeps http://localhost:8020 running; restart with `moon_game/start.sh`.

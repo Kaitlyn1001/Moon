@@ -169,7 +169,13 @@ function updateAmbience() {
       amb.cur.play();                    // blocked until the page has been clicked once: retried below
     }
   }
-  const lvl = (c) => (c ? (Recorder.active ? 0 : (Speech.speaking ? c.under_speech : c.volume)) : 0);
+  // Paused: everything fades out and stops (the interval below pauses the files at silence; Resume plays on)
+  const paused = !!(S && S.paused);
+  const lvl = (c) => (c && !paused ? (Recorder.active ? 0 : (Speech.speaking ? c.under_speech : c.volume)) : 0);
+  if (!paused) {
+    if (amb.cur && amb.cur.audio.paused) amb.cur.play();
+    if (amb.bell && amb.bell.audio.paused && !amb.bell.audio.ended) amb.bell.play();
+  }
   amb.target = lvl(amb.cfg[amb.name] || { volume: 1, under_speech: 0.4 });
   amb.bellTarget = lvl(amb.cfg.bell || { volume: 1, under_speech: 0.6 });
   if (amb.name === "bell_tower") { if (!amb.bellNext) amb.bellNext = Date.now() + 4000; }   // first ring soon after arriving
@@ -194,8 +200,14 @@ function bellTick(now) {
 
 setInterval(() => {                     // gentle fades (about a second from silent to full)
   const step = 0.05;
-  bellTick(Date.now());
+  const now = Date.now();
+  if (S && S.paused) { if (amb.bellNext) amb.bellNext += 50; }        // the bell's wait doesn't run while paused
+  else bellTick(now);
   if (amb.cur) amb.cur.set(Math.max(0, amb.cur.level + Math.max(-step, Math.min(step, amb.target - amb.cur.level))));
+  if (S && S.paused) {
+    if (amb.cur && amb.cur.level === 0 && !amb.cur.audio.paused) amb.cur.audio.pause();
+    if (amb.bell) { amb.bell.set(Math.max(0, amb.bell.level - step)); if (amb.bell.level === 0 && !amb.bell.audio.paused) amb.bell.audio.pause(); }
+  }
   amb.fading = amb.fading.filter((n) => {
     n.set(Math.max(0, n.level - step));
     if (n.level > 0) return true;
@@ -1007,6 +1019,9 @@ function showTab() {
   const f = $("#botsFrame");
   if (tab === "bots" && !f.src) f.src = "/bots";      // load the console the first time it's opened
   f.classList.toggle("hidden", tab !== "bots");
+  // Back to the game: the console stays loaded, so stop any "▶ Listen" preview there (it kept playing over the game,
+  // through Pause and Restart: 2026-12-08)
+  if (tab !== "bots") { try { f.contentWindow && f.contentWindow.stopAmbPreview && f.contentWindow.stopAmbPreview(); } catch (e) {} }
 }
 window.addEventListener("hashchange", showTab);
 showTab();
