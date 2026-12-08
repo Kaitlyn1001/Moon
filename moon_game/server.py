@@ -210,8 +210,31 @@ ring_dim_until = {}            # device -> time: its ring stays dimmed after a s
 NPC_LIGHTS = "npc-lights"
 
 
+# Gear menu → "All lights on" (author, 2026-12-09): every light on the table except the bots' rings (the five places
+# and the three residents) stays fully on until it is turned off again; nothing in the game dims them meanwhile.
+# Not saved: a restart of the server turns it off.
+lights_all = {"on": False}
+
+
 def npc_lights_off():
-    bridge.send(NPC_LIGHTS, "NPC OFF")
+    bridge.send(NPC_LIGHTS, "NPC ALL 1" if lights_all["on"] else "NPC OFF")
+
+
+def set_all_lights(on):
+    lights_all["on"] = bool(on)
+    update_place_lights(force=True)
+    npc_lights_off()
+    broadcast({"type": "lights_all", "on": lights_all["on"]})
+
+
+_flash = {"until": 0.0}
+
+
+def flash_place_lights(seconds=2.0):
+    """The opening's first words: every place light on for two seconds, then back to what it was (author, 2026-12-09)."""
+    _flash["until"] = time.time() + seconds
+    bridge.send(NPC_LIGHTS, "PLACES " + "1" * len(PLACE_LIGHT_ORDER))
+    threading.Timer(seconds + 0.05, lambda: update_place_lights(force=True)).start()
 
 
 _places_sent = {"bits": None}
@@ -228,6 +251,8 @@ def update_place_lights(force=False):
     st = engine.state
     searched = {u.get("location") for u in st.get("unlocked", {}).values()} if st.get("phase") != "setup" else set()
     bits = "".join("1" if loc in searched else "0" for loc in PLACE_LIGHT_ORDER)
+    if lights_all["on"] or time.time() < _flash["until"]:
+        bits = "1" * len(PLACE_LIGHT_ORDER)
     if force or bits != _places_sent["bits"]:
         if bridge.send(NPC_LIGHTS, f"PLACES {bits}"):
             _places_sent["bits"] = bits
@@ -240,6 +265,8 @@ def npc_board_connected():
 
 
 def npc_light_level(npc, level):
+    if lights_all["on"]:
+        return True                               # all lights on: the residents' lights stay fully lit
     return bridge.send(NPC_LIGHTS, f"NPCL {npc.upper()} {int(max(0, min(100, level)))}")
 
 
@@ -777,7 +804,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, bot_config_view())
         if path == "/api/hw/status":
             return self._send(200, {"available": bridge.available, "boards": bridge.status(),
-                                    "bindings": engine.config["bindings"], "flash": flash_status})
+                                    "bindings": engine.config["bindings"], "flash": flash_status,
+                                    "lights_all": lights_all["on"]})
         if path == "/api/log":
             return self._send(200, {"events": engine.state["events"][-120:]})
         return self._send(404, {"error": "not found"})
@@ -1203,6 +1231,12 @@ class Handler(BaseHTTPRequestHandler):
             if b.get("npc") not in C.NPCS:
                 return {"ok": False, "error": "unknown_npc"}
             threading.Thread(target=npc_light_pulse, args=(b["npc"],), daemon=True).start()
+            return {"ok": True}
+        if path == "/api/hw/all_lights":
+            set_all_lights(b.get("on"))
+            return {"ok": True, "on": lights_all["on"]}
+        if path == "/api/hw/places_flash":
+            flash_place_lights(2.0)
             return {"ok": True}
         if path == "/api/hw/place_pulse":
             loc = b.get("location")

@@ -305,6 +305,12 @@ Nov 9–15 2026) so work can continue on any machine.
 - In the opening, as the narrator names each place, its LED fades in and out once (~1.6 s): item `place_light`
   → page `Speech.onShow` → `/api/hw/place_pulse` → firmware `PLACEPULSE <0-4>` (place LEDs now always PWM).
 
+- **Opening flash** (2026-12-09): as the first line ("Welcome to the Moon Festival…") starts, all five place lights
+  come on for 2 s (item `places_flash` → `/api/hw/places_flash` → `PLACES 11111`, then back to the searched ones).
+- **Gear menu → All lights on / off** (2026-12-09): every light except the bots' rings (five places + three residents)
+  stays fully on (`server.lights_all`, `/api/hw/all_lights`; `update_place_lights` sends all 1s, resident flicker and
+  fades are ignored, `npc_lights_off` sends `NPC ALL 1`). Not saved: a server restart turns it off.
+
 ## Session recording (2026-12-01)
 - Gear menu → **Record audio…** (`web/session_recorder.js`): the game's sound + a microphone (the DJI Mic 3 receiver is
   picked automatically when its name contains "DJI") mixed into one MP3, written straight into a file the player picks

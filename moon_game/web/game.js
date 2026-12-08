@@ -119,6 +119,7 @@ function showItem(it) {
 Speech.onShow = (it) => {
   showItem(it);
   showRemote("show", { show_cards: it.show_cards || null, open_board: !!it.open_board });
+  if (it.places_flash) api("/api/hw/places_flash", {}).catch(() => {});
   if (it.place_light) api("/api/hw/place_pulse", { location: it.place_light }).catch(() => {});
   if (it.npc_light) api("/api/hw/npc_glow", { npc: it.npc_light, on: true }).catch(() => {});   // on, and stays on
   if (it.npc_lights_off) api("/api/hw/npc_glow", { npc: "all", on: false }).catch(() => {});
@@ -690,6 +691,13 @@ function setController(on, speaker = false) {
 // The speaker window says it is alive, so the iPad keeps sending it the sound
 setInterval(() => { if (isController && speakerMode) api("/api/remote/alive", { client_id: CLIENT_ID }).catch(() => {}); }, 5000);
 
+// Gear menu → All lights on / off (every light on the table except the bots)
+let allLightsOn = false;
+function showAllLights(on) {
+  allLightsOn = !!on;
+  $("#btnAllLights").textContent = on ? "All lights off" : "All lights on";
+}
+
 async function toggleSpeaker() {
   if (isController && speakerMode) {
     localStorage.removeItem(SPEAKER_KEY);
@@ -1181,6 +1189,12 @@ showTab();
   await claimWindow();
   $("#btnClaim").onclick = () => claimWindow(true);
   $("#btnSpeaker").onclick = toggleSpeaker;
+  $("#btnAllLights").onclick = async () => {
+    const r = await api("/api/hw/all_lights", { on: !allLightsOn });
+    showAllLights(r.on);
+    toast(r.on ? "All lights on (the places and the residents' houses). Turn it off in the same menu." : "Lights back to normal.");
+  };
+  api("/api/hw/status").then((h) => showAllLights(!!h.lights_all)).catch(() => {});
   setInterval(async () => { HW = await api("/api/hw/status"); renderPartners(); if ($("#dev").open) loadSettings(); }, 3000);
   connectEvents((ev) => {
     if (ev.type === "scan_result") onScanResult(ev);
@@ -1189,6 +1203,7 @@ showTab();
       setController(ev.id === CLIENT_ID, !!ev.speaker);
       if (!ev.id) claimWindow();        // the speaker window let go: a window here plays the sound again
     }
+    else if (ev.type === "lights_all") showAllLights(ev.on);
     else if (ev.type === "remote_play") onRemotePlay(ev);
     else if (ev.type === "remote_show") onRemoteShow(ev);
     else if (ev.type === "ambience") { amb.cfg = ev.ambience; updateAmbience(); }   // changed in the Bot console

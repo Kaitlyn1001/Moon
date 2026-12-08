@@ -534,7 +534,8 @@ class GameEngine:
             sid = self._new_script_id()
             # Part 1: the background, then the player is asked for their name. The game waits for the
             # answer (set_player_name); the partners introduce themselves after it (author, 2026-11-24).
-            items = [{"speaker": "narrator", "kind": "fixed", "text": self.N("opening")},
+            # places_flash: every place light on the table comes on for two seconds as the first words start
+            items = [{"speaker": "narrator", "kind": "fixed", "text": self.N("opening"), "places_flash": True},
                      {"speaker": "narrator", "kind": "fixed", "text": self.N("opening_morning"), "scene": "square_day"}]
             items.append({"speaker": "narrator", "kind": "fixed", "text": self.N("ask_name")})
             self._log("phase", phase="introduction")
