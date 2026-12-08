@@ -939,6 +939,13 @@ class Handler(BaseHTTPRequestHandler):
             return e.report_done(int(b.get("move") or 0))
         if path == "/api/interrupt":
             return e.interrupt()
+        if path == "/api/client_log":
+            # Small diagnostics from a game page (e.g. which Space key events an iPad keyboard sends).
+            ev = str(b.get("event") or "")[:40]
+            info = {k: (str(v)[:80] if not isinstance(v, (int, float, bool)) else v)
+                    for k, v in list((b.get("info") or {}).items())[:12] if k not in ("t", "kind", "client")}
+            e._log("client_" + ev, client=self.client_address[0], **info)
+            return {"ok": True}
         if path == "/api/replay":
             r = e.replay_info(b.get("bot_id"))
             if not r["ok"]:

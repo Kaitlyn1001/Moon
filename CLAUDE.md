@@ -375,6 +375,10 @@ Nov 9–15 2026) so work can continue on any machine.
   The voice input uses the game's own audio engine (`Speech.ctx`): a new AudioContext made after the tap's
   `await` stayed suspended on the iPad, so nothing was heard. `stt_request` is logged per voice request.
   Holding Space in an EMPTY question / name box also talks (iPad keyboard: the cursor stays in the box).
+  **Space works like the mic buttons** (2026-12-08, iPad keyboard did nothing): held > 0.6 s = talk until released; a
+  short press = listen until the player stops talking (autoStop) or a second press (ignored within 1 s: iPad key repeat
+  may arrive as new presses). Space is matched by code / key / keyCode; no longer limited to the controller window.
+  The first 16 Space key events per page are logged as `client_key` (`/api/client_log`) to see what a keyboard sends.
 - **Who answers at the square (2026-12-08)**: `server.make_ask_script` picks the answering partner and the chimes only
   from partners standing at the square when the player is there (`here`); naming one who is out ("the Detective is
   resting at the Garden") no longer makes it answer from there. With a partner out with the player, only it answers.
