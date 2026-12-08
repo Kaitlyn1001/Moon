@@ -105,7 +105,8 @@ const Speech = {
       if (this.muted[speaker]) return;
       // While the player is talking to the game, a line waits until they're done (it used to be skipped: the iPad's
       // mic stayed open and every line "slid past" silently, 2026-12-08)
-      while (Recorder.active && job === this.job) await new Promise((r) => setTimeout(r, 150));
+      // (remoteListening: the player is talking on the iPad while this computer plays the sound)
+      while ((Recorder.active || Recorder.remoteListening) && job === this.job) await new Promise((r) => setTimeout(r, 150));
       if (job !== this.job) return;
       this._setSpeaker(speaker);
       try {

@@ -393,6 +393,23 @@ Nov 9–15 2026) so work can continue on any machine.
   (`_ctxPaused`); any tap / click / key wakes it (`wakeAudio`, plus a silent sound on the first tap). The `<audio>`
   path stays as a fallback. Background loops are still `<audio>` elements.
 
+## Sound on the PC, game on the iPad (speaker mode, 2026-12-09)
+- The speaker connects only to the Windows PC. Gear menu → **Play the sound on this computer** on the PC's game page
+  (remembered in that browser, `localStorage moon.speakerWindow`) makes it the **speaker window**: it keeps the sound
+  even when the iPad opens later (`/api/claim` with `speaker`; it says it's alive every 5 s, `/api/remote/alive`,
+  stale after 20 s). The iPad becomes the **remote**: full screen and input, no sound, no "display only" banner.
+- Remote → speaker: everything the iPad would play (`playScript`, `playMove`, `finishIntro`, `playReveal`, `narrate`,
+  read-backs, cancel, pause / continue discussion, the player's line, listening on / off) goes through
+  `toSpeaker` → `/api/remote/play` → SSE `remote_play` → `onRemotePlay`. Speaker → remote: each line, picture
+  (`show_cards` / `open_board`), scene, who is speaking and whether a script runs (`showRemote` → `/api/remote/show`
+  → `remote_show`), so the iPad's subtitles, bubbles, banners and clue pictures follow.
+- While the player talks on the iPad the PC: plays mic_on / mic_off, holds the next line (`Recorder.remoteListening`),
+  mutes the background, and `SessionRec.talk("open")` records the PC's microphone (the DJI receiver goes in the PC):
+  one `-mix` file on the PC. Recording follows the role (`SessionRec.onRole`).
+- Pause from either window pauses the voice on the PC (render syncs `Speech.pause/resume` to `S.paused`).
+- If the speaker window is gone (closed, asleep), the iPad's next request finds no speaker and takes the sound back.
+  "Stop playing the sound here" releases it. Tested with two tabs on the 8021 copy; not yet with the real iPad + PC.
+
 ## Recordings saved by the game server (2026-12-06; replaces the file picker)
 - **What is recorded (author, 2026-12-08; replaces the "what each window records" and DJI-default lines below):**
   one file per game (`-mix`), made only by the window that plays the game: the game sound taken inside the page

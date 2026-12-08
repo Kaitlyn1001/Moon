@@ -168,7 +168,15 @@ def bot_config_view():
 # ---------------------------------------------------------------------------- server-sent events
 subscribers = []
 sub_lock = threading.Lock()
-controller = {"id": None}   # client id of the one game window allowed to play reports
+# The one game window allowed to play reports (all sound). "speaker": that window was set to play the sound for
+# another device (the PC with the speaker while the iPad is played, 2026-12-09): it keeps the sound even when a newer
+# window opens, as long as it says it's alive ("seen") every few seconds.
+controller = {"id": None, "speaker": False, "seen": 0.0}
+SPEAKER_STALE_S = 20
+
+
+def speaker_alive():
+    return bool(controller["speaker"] and controller["id"] and time.time() - controller["seen"] < SPEAKER_STALE_S)
 
 
 def broadcast(event):
@@ -931,9 +939,35 @@ class Handler(BaseHTTPRequestHandler):
             return e.confirm_repeat(b.get("pending_id"), bool(b.get("accept")))
         if path == "/api/claim":
             # The window that plays audio and reports "done". Only one at a time: the latest to claim.
-            controller["id"] = b.get("client_id")
-            broadcast({"type": "controller", "id": controller["id"]})
-            return {"ok": True, "controller": controller["id"]}
+            cid = b.get("client_id")
+            if b.get("release"):
+                # "Stop playing the sound here": nobody plays until another window claims (the others do at once)
+                if controller["id"] == cid:
+                    controller.update(id=None, speaker=False)
+            elif b.get("speaker"):
+                controller.update(id=cid, speaker=True, seen=time.time())
+            elif speaker_alive() and controller["id"] != cid and not b.get("force"):
+                # The computer with the speaker keeps the sound; this window (the iPad) becomes the remote
+                return {"ok": True, "controller": controller["id"], "speaker": True}
+            else:
+                controller.update(id=cid, speaker=False)
+            broadcast({"type": "controller", "id": controller["id"], "speaker": controller["speaker"]})
+            return {"ok": True, "controller": controller["id"], "speaker": controller["speaker"]}
+        if path == "/api/remote/alive":
+            if controller["id"] and controller["id"] == b.get("client_id"):
+                controller["seen"] = time.time()
+                return {"ok": True}
+            return {"ok": False}
+        if path == "/api/remote/play":
+            # The iPad asks the speaker window to play something (a script, a line, stop talking…)
+            if not speaker_alive():
+                return {"ok": False, "no_speaker": True}
+            broadcast({"type": "remote_play", "kind": str(b.get("kind") or ""), "data": b.get("data")})
+            return {"ok": True}
+        if path == "/api/remote/show":
+            # The speaker window tells the iPad what it is showing / playing (lines, pictures, who is talking)
+            broadcast({"type": "remote_show", "kind": str(b.get("kind") or ""), "data": b.get("data")})
+            return {"ok": True}
         if path == "/api/report_done":
             if controller["id"] and b.get("client_id") != controller["id"]:
                 return {"ok": False, "ignored": "not the game window", "narration": []}

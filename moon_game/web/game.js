@@ -90,13 +90,17 @@ function setStage(speaker, text) {
   }, 150);
 }
 
-Speech.onLine = (speaker, text, source) => { addLog(speaker, text, source); setStage(speaker, text); };
+Speech.onLine = (speaker, text, source) => {
+  addLog(speaker, text, source); setStage(speaker, text);
+  showRemote("line", { speaker, text, source });          // speaker mode: the iPad shows it too
+};
 Speech.onTtsError = (speaker, msg) => {
   // Say clearly that the browser voice is a stand-in, not the configured ElevenLabs voice
   const now = Date.now();
   if (now - (Speech._lastTtsWarn || 0) > 8000) { Speech._lastTtsWarn = now; toast("⚠ Browser voice used instead of ElevenLabs — " + msg, 9000); }
 };
-Speech.onSpeaker = (s) => { $("#stageAv").classList.toggle("on", !!s); $("#moonLogo").classList.toggle("talking", s === "narrator"); renderPartners(); updateAmbience(); if (S && K) renderTripBar(); };
+function speakerShown(s) { $("#stageAv").classList.toggle("on", !!s); $("#moonLogo").classList.toggle("talking", s === "narrator"); renderPartners(); if (S && K) renderTripBar(); }
+Speech.onSpeaker = (s) => { speakerShown(s); updateAmbience(); showRemote("speaker", s || null); };
 
 // ------------------------------------------------------------------ the picture behind the page
 // Opening and reveal: the square at night with the lantern. Otherwise the place the player is at:
@@ -105,17 +109,24 @@ const SCENES = ["square_day", "square_night", "bakery", "bell_tower", "warehouse
 SCENES.forEach((n) => { const i = new Image(); i.src = `/web/img/${n}.jpg`; });
 let sceneNow = null, sceneLayer = 0, morningNow = false;
 // The narrator names a place in the opening: its LED on the table fades in and out once
-Speech.onShow = (it) => {
+function showItem(it) {
   if (it.show_cards && it.show_cards.length) showClues(it.show_cards);     // a clue was found: its picture, big
   // The partner points at the board: it opens while they speak, then goes back to its tab (glowing) when the next
   // line starts, unless the player has started using it
   if (it.open_board && openBoard) { closeClues(); openBoard(true); boardByTip = true; boardTouched = false; }
   else if (boardByTip && !boardTouched) { closeTipBoard(); $("#drawerTab").classList.add("ping"); }
+}
+Speech.onShow = (it) => {
+  showItem(it);
+  showRemote("show", { show_cards: it.show_cards || null, open_board: !!it.open_board });
   if (it.place_light) api("/api/hw/place_pulse", { location: it.place_light }).catch(() => {});
   if (it.npc_light) api("/api/hw/npc_glow", { npc: it.npc_light, on: true }).catch(() => {});   // on, and stays on
   if (it.npc_lights_off) api("/api/hw/npc_glow", { npc: "all", on: false }).catch(() => {});
 };
-Speech.onItem = (it) => { if (it.scene === "square_day" && !morningNow) { morningNow = true; setScene(); } };
+Speech.onItem = (it) => {
+  if (it.scene === "square_day" && !morningNow) { morningNow = true; setScene(); }
+  if (it.scene) showRemote("item", { scene: it.scene });
+};
 function sceneFor() {
   if (!S) return "square_night";
   // The opening is at night until the narrator says the team came back in the morning (item "scene"); the placement
@@ -171,7 +182,7 @@ function updateAmbience() {
   }
   // Paused: everything fades out and stops (the interval below pauses the files at silence; Resume plays on)
   const paused = !!(S && S.paused);
-  const lvl = (c) => (c && !paused ? (Recorder.active ? 0 : (Speech.speaking ? c.under_speech : c.volume)) : 0);
+  const lvl = (c) => (c && !paused ? (Recorder.active || Recorder.remoteListening ? 0 : (Speech.speaking ? c.under_speech : c.volume)) : 0);
   if (!paused) {
     if (amb.cur && amb.cur.audio.paused) amb.cur.play();
     if (amb.bell && amb.bell.audio.paused && !amb.bell.audio.ended) amb.bell.play();
@@ -234,6 +245,9 @@ function render() {
   renderTripBar();
   $("#pips").innerHTML = Array.from({ length: S.places_total }, (_, i) => `<span class="pip ${i < S.places_searched ? "" : "used"}"></span>`).join("");
   $("#btnPause").textContent = S.paused ? "Resume" : "Pause";
+  // The game was paused / resumed in another window (the iPad in speaker mode): the voice here follows
+  if (isController && S.paused && !Speech.paused) Speech.pause();
+  else if (isController && !S.paused && Speech.paused) Speech.resume();
   $("#pausedBanner").classList.toggle("hidden", !S.paused);
   $("#setup").classList.toggle("hidden", S.phase !== "setup");
   // The name prompt shows once the narrator has asked (not while the intro is still playing)
@@ -535,6 +549,7 @@ function renderResult() {
 let paused = null;          // { script, from }: the interrupted script and the first line not yet played
 
 function pauseDiscussion() {
+  if (isRemote) { toSpeaker("pause_discussion"); return; }
   const script = runningScript || Speech.runScript;
   if (script && Speech.runScript === script) {
     paused = { script, from: (Speech.runIndex || 0) + 1 };
@@ -549,6 +564,7 @@ async function continueDiscussion() {
   const p = paused;
   paused = null;
   render();
+  if (isRemote) { toSpeaker("continue"); return; }
   if (!p) return;
   const r = await api("/api/discussion/continue", { items: p.script.items.slice(p.from), purpose: p.script.purpose, move: p.script.move });
   if (!r.ok) { toast("There's nothing left in that discussion. Ask something, or set a partner down somewhere."); return; }
@@ -558,10 +574,18 @@ async function continueDiscussion() {
 
 // ------------------------------------------------------------------ scripts
 async function playScript(script) {
+  if (!script) return;
+  if (isRemote) {           // speaker mode: the computer with the speaker plays it
+    remoteRunning(true, script.purpose); render();
+    if (await toSpeaker("script", script)) return "remote";
+    remoteRunning(false);
+  }
   paused = null;            // any new response ends a pause
   runningScript = script;
+  showRemote("running", { on: true, purpose: script.purpose });
   const outcome = await Speech.run(script);
   if (runningScript === script) runningScript = null;
+  showRemote("running", { on: !!runningScript, purpose: runningScript && runningScript.purpose, paused: !!paused });
   if (paused) render();     // show "Discussion paused" as soon as the voice has stopped
   if (outcome !== "cancelled" && !paused && ["npc", "visit_choice"].includes(script.purpose)) afterVisitTurn();
   return outcome;
@@ -590,6 +614,7 @@ async function chooseVisit(choice) {
 
 // Second half of the opening, after the player said their name: welcome, first clue, people, first question
 async function finishIntro(script) {
+  if (isRemote) { remoteRunning(true, script && script.purpose); render(); if (await toSpeaker("intro", script)) return; remoteRunning(false); }
   await refresh();
   await playScript(script);
   await api("/api/game/intro_done", {});
@@ -597,6 +622,7 @@ async function finishIntro(script) {
 }
 
 async function playMove(res) {
+  if (isRemote) { remoteRunning(true, res.script && res.script.purpose); render(); if (await toSpeaker("move", { script: res.script })) return; remoteRunning(false); }
   const outcome = await playScript(res.script);
   // Paused during the closing scene: the reveal waits for "Continue discussion" (any other pause still
   // reports the move as done, so the next card always works)
@@ -618,6 +644,7 @@ async function playMove(res) {
 // spoken once, so a reader flickering on a card can't make the narrator repeat itself.
 const recentNotices = new Map();
 async function narrate(text) {
+  if (isRemote && await toSpeaker("narrate", text)) return;      // the speaker shows and says it (and sends it back)
   const now = Date.now();
   if (now - (recentNotices.get(text) || 0) < 10000) return;
   recentNotices.set(text, now);
@@ -629,17 +656,106 @@ async function narrate(text) {
 // Only one open game window plays reports and tells the server a report is finished;
 // the most recently opened window takes over, the others become display-only.
 const CLIENT_ID = Math.random().toString(36).slice(2, 10);
-let isController = true;
+let isController = false;      // until the server says this window plays (claimWindow at start)
 
-async function claimWindow() {
-  await api("/api/claim", { client_id: CLIENT_ID });
-  setController(true);
+// Speaker mode (2026-12-09): the PC with the speaker plays all the sound ("speaker" window) while the game is played on
+// the iPad ("remote" window: screen, microphone, typing). The remote sends what is to be played to the speaker
+// (toSpeaker → /api/remote/play → "remote_play" event); the speaker sends back what it shows (lines, pictures, who is
+// talking: /api/remote/show → "remote_show"). Gear menu → "Play the sound on this computer" turns it on (remembered).
+let isRemote = false;          // this window is played, another one plays the sound
+let speakerMode = false;       // the controller is a speaker window
+const SPEAKER_KEY = "moon.speakerWindow";
+const wantSpeaker = () => localStorage.getItem(SPEAKER_KEY) === "1";
+
+async function claimWindow(force = false) {
+  const r = await api("/api/claim", { client_id: CLIENT_ID, speaker: wantSpeaker(), force });
+  setController(r.controller === CLIENT_ID, !!r.speaker);
 }
 
-function setController(on) {
+function setController(on, speaker = false) {
+  const was = isController;
   isController = on;
-  $("#passiveBanner").classList.toggle("hidden", on);
+  if (was !== on && typeof SessionRec !== "undefined" && SessionRec.onRole) SessionRec.onRole(on);
+  speakerMode = speaker;
+  isRemote = !on && speaker;
+  $("#passiveBanner").classList.toggle("hidden", on || isRemote);
+  $("#speakerBanner").classList.toggle("hidden", !(on && speaker));
+  $("#btnSpeaker").textContent = on && speaker ? "Stop playing the sound here" : "Play the sound on this computer";
   if (!on) Speech.cancel();
+  if (!on) { amb.name = null; if (amb.cur) { amb.fading.push(amb.cur); amb.cur = null; } }
+  if (!isRemote) { remoteRunning(false); }
+  render();
+}
+
+// The speaker window says it is alive, so the iPad keeps sending it the sound
+setInterval(() => { if (isController && speakerMode) api("/api/remote/alive", { client_id: CLIENT_ID }).catch(() => {}); }, 5000);
+
+async function toggleSpeaker() {
+  if (isController && speakerMode) {
+    localStorage.removeItem(SPEAKER_KEY);
+    await api("/api/claim", { client_id: CLIENT_ID, release: true });
+    setController(false, false);
+    toast("This computer no longer plays the sound. The iPad (or the newest window) plays it now.");
+  } else {
+    localStorage.setItem(SPEAKER_KEY, "1");
+    await claimWindow(true);
+    Speech.audioOut();
+    if (Speech.ctx && Speech.ctx.state === "suspended") Speech.ctx.resume().catch(() => {});
+    toast("This computer now plays all the sound. Play the game on the iPad.");
+  }
+}
+
+// --- remote (iPad) side: ask the speaker to play; if it's gone, this window takes over and plays itself
+async function toSpeaker(kind, data) {
+  if (!isRemote) return false;
+  let r;
+  try { r = await api("/api/remote/play", { kind, data }); } catch (e) { r = { ok: false }; }
+  if (r && r.ok) return true;
+  toast("The computer playing the sound isn't answering, so the iPad plays the sound now.", 7000);
+  await claimWindow(true);
+  return false;
+}
+function stopVoices() { Speech.cancel(); if (isRemote) toSpeaker("cancel"); }
+function remoteRunning(on, purpose) {
+  runningScript = on ? { purpose, remote: true } : (runningScript && runningScript.remote ? null : runningScript);
+}
+
+// --- speaker side: tell the iPad what is happening
+function showRemote(kind, data) { if (isController && speakerMode) api("/api/remote/show", { kind, data }).catch(() => {}); }
+
+function onRemotePlay(ev) {
+  if (!(isController && speakerMode)) return;
+  const d = ev.data;
+  if (ev.kind === "script") playScript(d).then(refresh);
+  else if (ev.kind === "move") playMove(d);
+  else if (ev.kind === "intro") finishIntro(d);
+  else if (ev.kind === "reveal") playReveal(d);
+  else if (ev.kind === "narrate") narrate(d);
+  else if (ev.kind === "say") { Speech.cancel(); Speech.say("narrator", d); }
+  else if (ev.kind === "cancel") Speech.cancel();
+  else if (ev.kind === "player") { Speech.cancel(); addLog("player", d); }
+  else if (ev.kind === "pause_discussion") pauseDiscussion();
+  else if (ev.kind === "continue") continueDiscussion();
+  else if (ev.kind === "listening") {
+    // The player is talking on the iPad: the voices wait, the background goes quiet, the start / end sound plays
+    // here, and the recording here takes this computer's microphone (the DJI receiver) only while they talk
+    Recorder.remoteListening = !!d;
+    clearTimeout(onRemotePlay._t);          // never wait forever if the iPad goes away mid-sentence (it stops at 30 s)
+    if (d) onRemotePlay._t = setTimeout(() => { Recorder.remoteListening = false; updateAmbience(); }, 40000);
+    Speech.blip(d ? "mic_on" : "mic_off");
+    if (typeof SessionRec !== "undefined" && SessionRec.talk) SessionRec.talk(d ? "open" : null);
+    updateAmbience();
+  }
+}
+
+function onRemoteShow(ev) {
+  if (!isRemote) return;
+  const d = ev.data || {};
+  if (ev.kind === "line") { addLog(d.speaker, d.text, d.source); setStage(d.speaker, d.text); }
+  else if (ev.kind === "show") showItem(d);
+  else if (ev.kind === "item") Speech.onItem(d);
+  else if (ev.kind === "speaker") { Speech.speaking = d || null; speakerShown(d); }
+  else if (ev.kind === "running") { remoteRunning(!!d.on, d.purpose); if (d.paused) paused = { remote: true }; else if (d.on) paused = null; render(); }
 }
 
 function onScanResult(ev) {
@@ -688,6 +804,7 @@ async function ask(text, botId) {
   closeClues();                                   // talking puts the big picture away
   closeTipBoard();
   Speech.cancel();
+  if (isRemote) toSpeaker("player", text);        // speaker mode: stop the voices there, show the question there too
   addLog("player", text);
   const target = botId || $("#askTarget").value;
   // Out on a trip, only the partner with the player answers
@@ -723,7 +840,11 @@ async function ask(text, botId) {
 Recorder.onInterim = (t) => { $(recTarget === "answer" ? "#ansInterim" : "#interim").textContent = t; };
 let micBeeped = false;        // a short sound when listening starts and when it ends
 Recorder.onState = (on, finalText, reason) => {
-  if (!!on !== micBeeped) { micBeeped = !!on; Speech.blip(on ? "mic_on" : "mic_off"); }
+  if (!!on !== micBeeped) {
+    micBeeped = !!on;
+    // speaker mode: the sound (and the recording of the player's voice) is on the computer with the speaker
+    if (isRemote) toSpeaker("listening", !!on); else Speech.blip(on ? "mic_on" : "mic_off");
+  }
   render();
   if (on) return;
   $(recTarget === "answer" ? "#ansInterim" : "#interim").textContent = "";
@@ -742,7 +863,7 @@ async function toggleRec(target, botOverride, opts = {}) {
   closeClues();
   closeTipBoard();
   Recorder.botOverride = botOverride || null;
-  Speech.cancel();                       // stop bot audio and drop queued lines
+  stopVoices();                          // stop bot audio and drop queued lines (on the speaker too)
   await api("/api/interrupt", {});
   await Recorder.start(S.language, opts);
   render();
@@ -798,7 +919,7 @@ async function updateReadback(speak) {
   const r = await api("/api/answer/readback", { answer: formAnswer() });
   $("#ansReadback").textContent = r.ok ? r.message : "Pick Nora, Ben or Iris first.";
   $("#ansConfirm").disabled = !r.ok;
-  if (speak && r.ok) { Speech.cancel(); Speech.say("narrator", r.message); }
+  if (speak && r.ok) sayNarrator(r.message);
   return r;
 }
 
@@ -824,7 +945,7 @@ async function parseAnswer() {
   addLog("player", text);
   await updateReadback(false);
   addLog("narrator", r.message);
-  Speech.say("narrator", r.message);
+  sayNarrator(r.message);
 }
 
 async function submitAnswer() {
@@ -846,7 +967,20 @@ async function submitAnswer() {
   await playReveal(r);
 }
 
+// A narrator line said now (the answer form's read-back): on the speaker in speaker mode
+function sayNarrator(text) {
+  Speech.cancel();
+  if (isRemote) toSpeaker("say", text); else Speech.say("narrator", text);
+}
+
 async function playReveal(r) {
+  if (isRemote) {
+    await refresh();
+    $("#resultCard").scrollIntoView({ behavior: "smooth" });
+    remoteRunning(true, "reveal"); render();
+    if (await toSpeaker("reveal", { script: r.script })) return;
+    remoteRunning(false);
+  }
   await refresh();
   $("#resultCard").scrollIntoView({ behavior: "smooth" });
   await playScript(r.script);
@@ -919,7 +1053,7 @@ async function simPost(body) {
 
 async function newGame() {
   if (!confirm("Start a new game? Positions, clues, the answer and this conversation are cleared. Device bindings, NFC cards, voices and prompts are kept.\n\nPut all three partners back on the Town Square.")) return;
-  Speech.cancel();
+  stopVoices();
   await api("/api/game/new", {});
   $("#log").innerHTML = "";
   lastUnlocked = new Set();
@@ -1045,12 +1179,18 @@ showTab();
   await loadSettings();
   try { amb.cfg = (await api("/api/botconfig")).ambience || amb.cfg; } catch (e) {}
   await claimWindow();
-  $("#btnClaim").onclick = claimWindow;
+  $("#btnClaim").onclick = () => claimWindow(true);
+  $("#btnSpeaker").onclick = toggleSpeaker;
   setInterval(async () => { HW = await api("/api/hw/status"); renderPartners(); if ($("#dev").open) loadSettings(); }, 3000);
   connectEvents((ev) => {
     if (ev.type === "scan_result") onScanResult(ev);
     else if (ev.type === "state") refresh();
-    else if (ev.type === "controller") setController(ev.id === CLIENT_ID);
+    else if (ev.type === "controller") {
+      setController(ev.id === CLIENT_ID, !!ev.speaker);
+      if (!ev.id) claimWindow();        // the speaker window let go: a window here plays the sound again
+    }
+    else if (ev.type === "remote_play") onRemotePlay(ev);
+    else if (ev.type === "remote_show") onRemoteShow(ev);
     else if (ev.type === "ambience") { amb.cfg = ev.ambience; updateAmbience(); }   // changed in the Bot console
     else if (ev.type === "discussion_paused" && isController) pauseDiscussion();      // the speaking bot was shaken
     else if (ev.type === "focus") {   // a partner out was shaken / picked on screen, or the square was woken up

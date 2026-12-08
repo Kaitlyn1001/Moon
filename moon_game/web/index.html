@@ -33,6 +33,7 @@
   <button id="btnStop" title="The same as shaking the partner who is talking">Stop talking</button>
   <button id="btnReplay">Replay clue</button>
   <button id="btnRecord">Record audio…</button>
+  <button id="btnSpeaker" title="Play all of the game's sound on this computer (e.g. its speaker) while the game is played on the iPad">Play the sound on this computer</button>
   <button id="btnDev">Developer &amp; setup</button>
 </div>
 
@@ -76,6 +77,7 @@
         <span id="visitChoice" class="hidden"><button data-vchoice="player">I'll ask both</button><button data-vchoice="each">One each</button><button data-vchoice="partner">You ask both</button></span>
         <button id="visitLeave">Leave the door</button></div>
       <div class="banner hidden" id="passiveBanner"><span><b>Display only.</b> The game is being played in another window, so this one stays silent and won't report clues.</span><button class="primary" id="btnClaim">Use this window</button></div>
+      <div class="banner hidden" id="speakerBanner"><span><b>This computer plays the sound.</b> Play the game on the iPad: everything you hear comes out here. (If nothing plays, click this page once.)</span></div>
       <div class="banner hidden" id="pausedBanner"><span><b>Paused.</b> Everyone has stopped talking. Press Resume to carry on.</span><button class="primary" id="btnResume">Resume</button></div>
     </div>
     <div class="interim" id="interim"></div>

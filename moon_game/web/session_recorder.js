@@ -352,6 +352,11 @@ const SessionRec = {
     if (live && !SessionRec.active && (was === null || !LIVE.includes(was))) startRec("auto");
     else if (!live && SessionRec.active && was !== null && LIVE.includes(was)) stopRec("auto");
   };
+  // This window starts / stops playing the game's sound (speaker mode, 2026-12-09): the window that plays records
+  SessionRec.onRole = (plays) => {
+    if (plays && auto() && LIVE.includes(lastPhase) && !SessionRec.active) startRec("auto");
+    else if (!plays && SessionRec.active) stopRec("role");
+  };
 
   async function open() {
     $("#recModal").classList.remove("hidden");
