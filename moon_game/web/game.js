@@ -141,8 +141,7 @@ function setScene() {
 
 // ------------------------------------------------------------------ background sounds
 // The place where the player is (with the partner they're with; the Town Square when that partner is back
-// there or nobody is out) has its sound looping; changing place cross-fades. At a resident's door: the sound of
-// the place the door is at. At the Bell Tower the bell rings on top every N seconds. From the end of the opening
+// there or nobody is out) has its sound looping; changing place cross-fades. At a resident's house: no sound. At the Bell Tower the bell rings on top every N seconds. From the end of the opening
 // to the end of the game. Levels (normal, and while someone speaks) and the bell's interval are set in the Bot
 // console → Background sounds; the player's voice input always silences them. (2026-12-08: one sound per place.)
 const DOOR_PLACE = { door_ben: "bakery", door_iris: "theater", door_nora: "garden" };
@@ -152,8 +151,9 @@ const amb = { name: null, cur: null, fading: [], target: 0, cfg: {},
 function ambiencePlace() {
   if (!S || !isController || !["investigation", "final_discussion", "answer_confirmation", "nora_decision"].includes(S.phase)) return null;
   const b = S.active && S.bots[S.active] ? S.bots[S.active] : null;
+  // At a resident's house (their picture is shown): no background sound (author, 2026-12-08)
+  if (S.visit && S.visit.npc) return null;
   let loc = (b && b.location) || "square";
-  if (S.visit && S.visit.npc && S.visit.door) loc = S.visit.door;
   loc = DOOR_PLACE[loc] || loc;
   return AMB_FILE[loc] && loc !== "bell" ? loc : "square";
 }

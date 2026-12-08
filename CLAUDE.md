@@ -427,7 +427,8 @@ Nov 9–15 2026) so work can continue on any machine.
   repair_shop (the Warehouse id), garden (also the Bell Tower's loop), bell (24 s ring), door_close.mp3 (replaces the
   generated .wav). `common.js` `AMB_FILE` maps a sound name to its file.
 - **Where**: the place of the partner the player is with (`state.active`); the Town Square when that partner is there
-  or nobody is out; at a resident's door, the place of the door (`DOOR_PLACE`). From the end of the opening
+  or nobody is out; at a resident's house (while the visit is on and their picture shows) **no background sound**
+  (author, 2026-12-08; it fades out, and the place's sound comes back when the visit ends). From the end of the opening
   (investigation) to the decision; none in the opening or the reveal. Changing place cross-fades (`game.js`
   `ambiencePlace` / `updateAmbience`). Supersedes "loops only while a partner is out" above.
 - **Bell Tower**: garden loop with its own levels + the bell, first ring ~4 s after arriving, then every `every` s
