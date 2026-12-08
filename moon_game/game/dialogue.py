@@ -116,6 +116,7 @@ def build_context(engine, bot_id, mode, player_question=None, evidence_id=None, 
         if eid in st["unlocked"] and eid in known:
             u = st["unlocked"][eid]
             e = C.evidence_public(eid, lang, u.get("stage", 1))
+            e["text"] = e.pop("say")            # the spoken wording, so the partners talk like it too
             e["found_by"] = u["bot"] or "start"
             unlocked.append(e)
     # What the team knows about the residents right now (never the truth)
@@ -291,10 +292,10 @@ MODE_INSTRUCTIONS = {
         "final_discussion": "Investigation moves are over or the player is preparing a conclusion. Help them organise who, where and why, separating supported parts from unknowns. Do not push for more moves, and don't ask the player questions: it's time for their final accusation.",
         "reveal_reaction": "The master has revealed the truth. React briefly in one sentence without adding new twists.",
         "visit_greet": "You came with the player to this resident's door. The resident has just opened it and greeted you (their words are the last line in recent_dialogue). Reply to their greeting in TWO short sentences at most: if open_visit shows no earlier visits, introduce yourself and the player by name and say the team is looking into the missing lantern; if there were earlier visits, apologise for coming back. Don't mention how many questions (you'll say that next). It is daytime. No accusations, and don't ask the questions yourself.",
-        "visit_aside": "The resident just answered the player's question. You are standing beside the player: say one quiet line to the player (not to the resident) pointing out something worth noticing in that answer, or what might be worth asking next. Don't invent anything the resident didn't say.",
+        "visit_aside": "The resident just answered the player's question. You are standing beside the player: say one quiet line to the player (not to the resident) pointing out something worth noticing in that answer, or what might be worth asking next. Don't invent anything the resident didn't say. A plain, helpful answer is not suspicious: don't make it sound shady (e.g. 'she volunteered that unasked').",
         "recap": "The player asked what the team knows so far. Give a clear, organised recap in at most seven short spoken sentences, one point each: first the solid facts from the clues found (say which place each came from), then what residents have said (testimony, not proof, and whether anyone admitted anything), then the biggest open question, and finally which places are still unsearched. Use unlocked_evidence, resident_statements, team_huddle_notes and whole_game_dialogue; include nothing that hasn't been found or said. Don't name the culprit unless a resident has admitted it.",
         "final_sum_up": "Every clue the team can find is in; there is nowhere left to search, so do NOT suggest a place or who goes where. In two or three short sentences, sum up for the player which clues fit together and what each one rules out or shows, keeping facts apart from guesses. Do not name who did it: the player makes the final accusation next.",
-        "huddle_ask": "The team is gathered at the Town Square. Turn to the player and ask them in ONE short sentence, what they make of it now. No view or suggestion of your own: this is the player's turn to talk. If time_is_up is true, ask who they think moved the lantern.",
+        "huddle_ask": "The team is gathered at the Town Square. Turn to the player and ask them in ONE short, simple, open sentence what they think now (like a friend would: 'So, what do you reckon?'). Never ask them to sort facts from guesses, rate the clues or say which parts feel solid: that sounds like a test. No view or suggestion of your own: this is the player's turn to talk. If time_is_up is true, ask who they think moved the lantern.",
         "huddle_recap": "You just came back to the Town Square from your outing (last_trip: places, clues, doors), and the partners there gather round. In one or two short sentences, tell them the single most important thing you found or heard. Don't list everything, and don't suggest where to go next.",
         "huddle_probe": "Team huddle at the Town Square. respond_to.partner has just told the team about their trip (respond_to.their_last_line). Speak to them by name and ask them ONE pointed question about it, through your own method (for example: how exactly someone said something, what the place looked like, what didn't fit, what they forgot to ask). One or two short sentences. Don't summarise what they said, and don't propose a next trip yet.",
         "huddle_probe_reply": "Team huddle at the Town Square. respond_to.partner just asked you a question about your trip (respond_to.their_last_line). Answer them directly, by name, only from what you really found or heard (whole_game_dialogue); if you don't know, say so honestly, and say what that leaves open. Two short sentences at most.",
@@ -311,7 +312,7 @@ MODE_INSTRUCTIONS = {
         "huddle_react": "Team huddle at the Town Square. News has just been shared: respond_to.partner's report (respond_to.their_last_line) or what the player just told you (player_question). React to it as yourself: what it means, what it changes or doesn't prove yet, in your own method (a feeling is fine too: surprise, doubt, excitement). One or two short sentences. Don't propose where to go next and don't repeat the news.",
         "huddle_go": "The player has just said where they want to go (player_question). That's decided: no debate, no second check. In ONE short sentence, agree to the place ('Right, the Bell Tower it is.'). If the player named a partner, say that partner goes with them ('Right, the Magician goes with you to the Bell Tower.'); if not, don't pick one and don't say 'I'll walk with you': the player picks up whoever they like.",
         "accuse_support": "The player is making an accusation (player_question: who and why). You stand by them: in one or two short sentences, say which clue you know of supports what they are saying, or, if you know little, that you trust their judgement and you're with them. Don't contradict them, don't ask anything.",
-        "huddle_choose": "Team huddle at the Town Square. Two partners have just proposed two different plans (the last two lines of recent_dialogue). In one short sentence, ask the player which plan they want, naming both plans plainly by place (e.g. 'the Theater or the Bell Tower?'). Nothing else.",
+        "huddle_choose": "Team huddle at the Town Square. Two partners have just proposed two different plans (the last two lines of recent_dialogue). In one short sentence, ask the player which plan they want. You MUST name both places (e.g. 'The Theater or the Bell Tower, which first?'); a bare 'which one?' leaves the player guessing. Nothing else.",
         "square_greet": "The player has just come back to the Town Square on their own and woken you and the other partners there. Greet them in your own way, then ask in ONE sentence: where is the partner who went out with them (partners_out, by name; resting?) and what did they find? If nobody is out, ask what the plan is. Two short sentences at most. Don't guess what they found.",
         "discovery_brief": "You have just read the clue aloud. Add ONE short sentence of your own careful interpretation (do not repeat the clue). Ask nothing and suggest no next step: something else is said right after you.",
         "tired": "You've walked to several places in a row with the player (your_outing) and you're worn out. Say so in your own way: you'll rest right here for a while. Then, in one sentence, tell the player what they could do meanwhile: if another partner is out (partners_out), go back to them; if nobody else is out, wake the partners at the Town Square and bring one out. Two partners can't be out with a third, so never suggest bringing someone out when another partner is already out. If festival_soon is in the task, also say time is short. Two or three short sentences. No question at the end.",
@@ -319,7 +320,7 @@ MODE_INSTRUCTIONS = {
         "time_warning": "Most places have been searched now and the festival is about to start: in your own way, tell the player time is running short, and end by asking them what they make of this new clue. One or two short sentences.",
         "time_up": "The festival is about to begin: there's no time left to walk anywhere new. In your own way, tell the player: if there's one last thing to do right here (a resident's door at this place), now is the moment; then back to the Town Square to decide who moved the lantern. One or two short sentences.",
         "visit_partner_ask": "You are at the resident's door with the player, who has asked you to put a question to the resident (player_question). Ask the resident ONE good question yourself, speaking to them directly by name, through your own method and building on what was said at this door (recent_dialogue). Use clues you know (unlocked_evidence) if useful. One or two short sentences ending in the question. Ask about something DIFFERENT from every question already asked at this door (recent_dialogue).",
-        "visit_close": "The resident has just closed the door. Say one or two short sentences to the player about what you made of the conversation at the door, in your own voice. Don't invent anything the resident didn't say.",
+        "visit_close": "The resident has just closed the door. Say one or two short sentences to the player about what you made of the conversation at the door, in your own voice. Don't invent anything the resident didn't say, and don't repeat a point you already made at this door.",
         "confession_recap": "You just came back to the Town Square with the player from Nora's door, where Nora admitted she moved the lantern (resident_statements). Tell the team, excitedly or gravely as fits you, what she admitted and why she did it, in her own reasons. Two or three short sentences.",
         "confession_reaction": "Nora has confessed (the partner just told the team). React in one short sentence, fully in character: relief, satisfaction, or what clue clinched it for you.",
         "case_closed": "Nora has confessed and the team has reacted. You lead the team: close the case in two or three short sentences. Say how her confession fits the evidence the team found (only clues in unlocked_evidence, especially the rehearsal photo, the bell tower log and the light in the repair shop if found), thank the player by name, and declare the case solved. Don't ask where to go next.",
@@ -450,6 +451,32 @@ KEEP_SENTENCE = {"visit_partner_ask": r"\?", "huddle_followup": r"\?", "kickoff_
                  "huddle_challenge": r"let'?s|we (could|should|can)|instead"}
 
 
+_HOUR_WORD = {8: "eight", 9: "nine", 20: "eight", 21: "nine", 7: "seven", 19: "seven", 10: "ten", 22: "ten"}
+_NEXT_HOUR = {"seven": "eight", "eight": "nine", "nine": "ten", "ten": "eleven"}
+
+
+def _say_time(h, m):
+    w = _HOUR_WORD.get(h)
+    if w is None:
+        return None
+    nxt = _NEXT_HOUR.get(w, w)
+    return {0: f"{w} o'clock", 10: f"ten past {w}", 15: f"quarter past {w}", 20: f"twenty past {w}",
+            30: f"half past {w}", 40: f"twenty to {nxt}", 45: f"quarter to {nxt}", 50: f"ten to {nxt}"}.get(m)
+
+
+def spoken_times(text):
+    """Clock times as people say them aloud (playtest 2026-12-09: "20:30" was read "twenty thirty", while the residents
+    said "half past eight" and the case-file board shows "8:30"). "20:20 to 20:40" / "20:20–20:40" also work."""
+    if not text or ":" not in text:
+        return text
+
+    def one(m):
+        s = _say_time(int(m.group(1)), int(m.group(2)))
+        return s if s else m.group(0)
+    text = re.sub(r"(\d{1,2}:\d{2})\s*[–-]\s*(?=\d{1,2}:\d{2})", r"\1 to ", text)
+    return re.sub(r"\b(\d{1,2}):(\d{2})(?:\s*(?:pm|PM|p\.m\.))?\b", one, text)
+
+
 def clean_line(text, mode, lang):
     t = text.strip()
     t = re.sub(r"```.*?```", "", t, flags=re.S)
@@ -508,7 +535,11 @@ def fallback_line(engine, bot_id, mode, player_question=None, evidence_id=None):
             "huddle_summary": "我们把事实和猜测分开。下一站由你来定。",
         }.get(mode, "我需要主控确认更多信息。")
     return {
-        "intro": f"I'm {b['en']} — the partner who {b['tendency_en']}.",
+        # (used when Claude can't be reached; the old one read out the character sheet, 2026-12-09)
+        "intro": {"bot_1": "I'm the Detective. I like to keep what we know apart from what we only guess.",
+                  "bot_2": "I'm the Reporter! I listen to what people say, and whether their stories match.",
+                  "bot_3": "I'm the Magician. I know how tricks fool the eye, so I check if the obvious answer is the only one.",
+                  }.get(bot_id, f"I'm {b['en']}."),
         "discovery": f"This clue is on the evidence board now. What do you make of it, {st.get('player_name') or 'investigator'}?",
         "response": "That's worth checking against the other clues on the board.",
         "answer": "Sorry, I lost my train of thought for a second. Could you say that again?",

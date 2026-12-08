@@ -1130,7 +1130,7 @@ class RulesTest(unittest.TestCase):
                 self.assertEqual(r["script"]["items"][0]["mode"], "accuse_support")
                 self.assertEqual(r["script"]["items"][1]["speaker"], who)   # "what a fool"
                 self.assertTrue(r["result"]["timeline"])
-                self.assertIn("Rehearsal photo", " ".join(r["result"]["reasoning"]))
+                self.assertIn("rehearsal photo", " ".join(r["result"]["reasoning"]).lower())
                 self.assertEqual(r["result"]["missed_key"], ["E5", "E6"])
     def test_A08c_answer_must_be_confirmed_and_named(self):
         tap(self.e, "esp32-1", "bakery")

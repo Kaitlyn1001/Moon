@@ -662,7 +662,7 @@ def produce_line(script_id, item):
     speaker = item.get("speaker")
     idx = item.get("_i")                      # the line's place in its script (the page sends it)
     if item.get("kind") == "fixed":
-        text = item.get("text", "")
+        text = D.spoken_times(item.get("text", ""))     # "20:30" is said "half past eight" (2026-12-09)
         recorded = engine.add_line(speaker, text, script_id=script_id, idx=idx)
         return {"text": text, "source": "fixed", "recorded": recorded}
     if speaker not in C.BOTS:
@@ -677,6 +677,7 @@ def produce_line(script_id, item):
                           player_question=item.get("player_question"), evidence_id=item.get("evidence_id"),
                           repeat=bool(item.get("repeat")), length=conv().get("length", "short"),
                           history_lines=int(conv().get("history", 12)), target=item.get("target"))
+    res["text"] = D.spoken_times(res.get("text") or "")
     recorded = engine.add_line(speaker, res["text"], script_id=script_id, idx=idx)
     if not recorded:
         return {"cancelled": True}
@@ -954,7 +955,7 @@ class Handler(BaseHTTPRequestHandler):
             sid = e.new_script()
             return {"ok": True, "script": {"id": sid, "purpose": "replay", "items": [
                 {"speaker": "narrator", "kind": "fixed", "text": f"{ev['location_name']}: {ev['title']}"},
-                {"speaker": r["bot_id"], "kind": "fixed", "text": ev["text"]}]}}
+                {"speaker": r["bot_id"], "kind": "fixed", "text": ev["say"]}]}}
         # --- dialogue
         if path == "/api/ask":
             text = (b.get("text") or "").strip()

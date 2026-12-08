@@ -446,6 +446,24 @@ Nov 9–15 2026) so work can continue on any machine.
   the frame's `stopAmbPreview`): the console is an iframe that stays loaded, and a forgotten preview had played on
   through Pause and Restart (2026-12-08).
 
+## Speech review (Claude's full playthrough, approved by the author 2026-12-09)
+- **Clues have a spoken version**: `say_en` / `say2_en` in `content.EVIDENCE` (everyday words, "half past eight",
+  no "the clock has been checked and is accurate" report style). `evidence_public` returns `text` (the clue card,
+  unchanged) and `say`; the finder reads `say`, the opening's E0 and Replay use it, and the partners' context gets it
+  (so they stop saying "the checked clocks").
+- **Spoken times everywhere**: `dialogue.spoken_times` turns "20:30" / "8:40 PM" / "20:20–20:40" into "half past eight",
+  "twenty to nine", "twenty past eight to twenty to nine" for every line the server hands out (`produce_line`).
+- **Ben's account must be heard**: if his answer unlocks the cart account (E1 stage 2) without mentioning the cart,
+  `ben_cart_too` is added to it (a partner had quoted "you said the key went out…" that Ben never said).
+- **The last clue wins over "tired" / the time warning**: no "I'll rest here, wake the others" + tip before
+  "that's every clue, let's head back" (`engine` `finishing`).
+- Rewritten: opening (festival said once), `practice_done`, `e0_intro`, `e1_unlocked` / `e5_unlocked` (no brackets,
+  which were read aloud), `arrive_new` ("You and the Detective reach the Bakery."), `press_hint_both`, the reveal
+  reasoning; natural fallback intros (Claude unreachable read out the character sheet).
+- `STYLE_RULES`: talk like a person, spoken times, agree first when the player is right (no "Careful…").
+  `huddle_ask` must not sound like a test; `huddle_choose` must name both places; `visit_aside` / `visit_close` don't
+  make plain answers sound shady or repeat a point.
+
 ## Running
 - Mac (author's): a LaunchAgent keeps http://localhost:8020 running; restart with `moon_game/start.sh`.
 - Windows: double-click `moon_game/start_windows.bat` (needs Python 3; installs `anthropic` and `pyserial`).

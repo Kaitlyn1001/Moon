@@ -101,7 +101,7 @@ BOTS = {
 # like templates, so phrases are only occasional seasoning; the character shows in WHAT each one notices.
 VOICES = {
     "bot_1": ("THE DETECTIVE. Calm, precise, patient, with a light dry humour. A partner who really listens, never "
-              "an examiner quizzing the player. Plain spoken words, no jargon. "
+              "an examiner quizzing the player. Plain spoken words, no jargon (say 'that's only his word', not 'that's testimony'). "
               "Cares about: protecting the innocent from a hasty accusation, and a conclusion you can check. "
               "Method: what do we actually know, which step is only a guess, and which next clue would tell the "
               "explanations apart. First say what is reasonable in someone's reasoning, then name the exact missing "
@@ -169,7 +169,11 @@ STYLE_RULES = ("Your role prompt and character sheet decide how you talk, how yo
                "the Repair Shop\"), never 'set me down', 'take me' or 'I'll go'. When the player tells you what to do next, "
                "just agree in one short sentence. "
                "Everyone already knows the clues found so far, above all the frayed rope from the start: never "
-               "restate a clue as a reminder; bring one up only when this line uses it to make a new point.")
+               "restate a clue as a reminder; bring one up only when this line uses it to make a new point. "
+               "Talk like a person, not a report: everyday words, short sentences, correct grammar; no phrases like "
+               "'the checked clocks' or 'a time and a handover'. Say clock times the spoken way ('half past eight', "
+               "'twenty to nine'), never '20:30'. When the player gets something right, say so first ('Yes, exactly') and "
+               "then add to it; never open with 'Careful' or a correction when there is nothing to correct.")
 # Browser stand-in voices (only used when ElevenLabs can't be reached): pick a matching voice
 VOICE_GENDER = {"narrator": "male", "bot_1": "male", "bot_2": "female", "bot_3": "male",
                 "ben": "male", "iris": "female", "nora": "female"}
@@ -247,7 +251,8 @@ EVIDENCE = {
     "E0": {"location": "square",
            "title_zh": "磨损的绳索", "title_en": "The Frayed Rope",
            "text_zh": "昨晚 20:30，广场上的人发现月亮灯不见了。悬挂绳有明显磨损，挂钩没有被破坏，地上也没有破碎的灯架。",
-           "text_en": "At 20:30 last night, people in the square noticed the moon lantern was gone. Its hanging rope is badly frayed, the hook was not damaged, and there is no broken frame on the ground."},
+           "text_en": "At 20:30 last night, people in the square noticed the moon lantern was gone. Its hanging rope is badly frayed, the hook was not damaged, and there is no broken frame on the ground.",
+           "say_en": "At half past eight last night, people in the square noticed the moon lantern was gone. Its rope is badly frayed, but the hook isn't damaged, and there's no broken frame on the ground."},
     # E1 has two stages: searching the bakery only finds the empty parking spot; asking Ben about
     # the cart (or last night) unlocks his testimony. He never says who borrowed it.
     "E1": {"location": "bakery",
@@ -256,28 +261,34 @@ EVIDENCE = {
            "text_en": "Behind the bakery, the spot where Ben's big blue hand cart is usually parked is empty.",
            "title2_zh": "蓝色推车借出（Ben 的证词）", "title2_en": "The Borrowed Cart (Ben's account)",
            "text2_zh": "Ben 说：昨晚八点十分左右，有人以搬运节庆物品为由借走了推车。他隔着后门把钥匙递出去，没有看清对方，也认不出声音。之后他去了剧院。",
-           "text2_en": "Ben says: around ten past eight last night someone borrowed the cart, saying they needed to move festival things. He handed the key out through the back door, never saw their face, and couldn't tell who it was from the voice. After that he went to the theater."},
+           "text2_en": "Ben says: around ten past eight last night someone borrowed the cart, saying they needed to move festival things. He handed the key out through the back door, never saw their face, and couldn't tell who it was from the voice. After that he went to the theater.",
+           "say2_en": "Ben says that around ten past eight last night, someone asked to borrow his cart to move festival things. He passed the key out through the back door, never saw their face, and couldn't tell who it was from the voice. Then he went to the theater."},
     "E3": {"location": "warehouse",
            "title_zh": "找到月亮灯", "title_en": "The Lantern in the Repair Shop",
            "text_zh": "月亮灯完整地放在修理铺里，旁边是蓝色推车，下面垫着软布。附近有修补工具，灯的吊环松动。门锁没有破坏痕迹，是用钥匙开的。对面的邻居说，昨晚 20:40 看见修理铺里亮着灯。",
-           "text_en": "The moon lantern sits intact inside the repair shop, beside the blue cart, resting on soft cloth. Repair tools lie nearby and one hanging loop is loose. The lock was not forced: someone opened it with a key. A neighbour across the road saw a light on in the repair shop at 20:40 last night."},
+           "text_en": "The moon lantern sits intact inside the repair shop, beside the blue cart, resting on soft cloth. Repair tools lie nearby and one hanging loop is loose. The lock was not forced: someone opened it with a key. A neighbour across the road saw a light on in the repair shop at 20:40 last night.",
+           "say_en": "The moon lantern is here in the repair shop, in one piece, resting on soft cloth beside the blue cart. There are repair tools nearby, and one hanging loop is loose. The lock wasn't forced: someone opened it with a key. And a neighbour across the road saw a light on in here at twenty to nine last night."},
     "E4": {"location": "garden",
            "title_zh": "没有署名的纸条", "title_en": "The Unsigned Note",
            "text_zh": "一张被雨打湿的纸条，只剩下能辨认的字：“……绳子不安全……先移下来……”没有姓名，没有目的地，也不能从字迹认出是谁写的。",
-           "text_en": "A rain-soaked scrap of paper. Only a few words can still be read: \"...rope isn't safe... take it down first...\" There is no name and no destination, and the handwriting doesn't show who wrote it."},
+           "text_en": "A rain-soaked scrap of paper. Only a few words can still be read: \"...rope isn't safe... take it down first...\" There is no name and no destination, and the handwriting doesn't show who wrote it.",
+           "say_en": "A scrap of paper, soaked by the rain. Only a few words are left: \"…rope isn't safe… take it down first…\" There's no name, it doesn't say where to, and you can't tell whose handwriting it is."},
     # E5 has two stages (like E1): the photo shows Ben and a woman whose face can't be seen; asking Ben or Iris
     # about it (or Iris about last night) tells the team the woman in the red scarf is Iris.
     "E5": {"location": "theater",
            "title_zh": "彩排结束的照片", "title_en": "The Rehearsal Photo",
            "text_zh": "剧院相机在昨晚 20:40 彩排结束时拍的照片：台上是 Ben 和一位系着红围巾的女士，她的脸看不清，认不出是谁。照片背面写着：“彩排 20:20–20:40，全体在台上，中途没人离开。”相机时间已经核实准确。",
            "text_en": "A photo from the theater's camera, taken at 20:40 last night when the rehearsal ended: Ben is on stage next to a woman in a red scarf. Her face can't be seen, so you can't tell who she is. Written on the back: \"Rehearsal 20:20 to 20:40. Everyone on stage the whole time; nobody left.\" The camera's clock has been checked and is accurate.",
+           "say_en": "A photo from the theater's camera, taken at twenty to nine last night, just as the rehearsal ended. Ben is on stage next to a woman in a red scarf, but you can't see her face. On the back it says: rehearsal from twenty past eight to twenty to nine, everyone on stage the whole time, nobody left. And the camera's clock is right.",
            "title2_zh": "彩排结束的照片（Ben 和 Iris）", "title2_en": "The Rehearsal Photo (Ben and Iris)",
            "text2_zh": "剧院相机在昨晚 20:40 彩排结束时拍的照片：台上是 Ben 和 Iris：那位系红围巾的女士就是她（Iris 那天整晚都系着这条红围巾）。照片背面写着：“彩排 20:20–20:40，全体在台上，中途没人离开。”相机时间已经核实准确。",
-           "text2_en": "A photo from the theater's camera, taken at 20:40 last night when the rehearsal ended: Ben is on stage next to Iris: the woman in the red scarf is her (she wore that scarf all evening). Written on the back: \"Rehearsal 20:20 to 20:40. Everyone on stage the whole time; nobody left.\" The camera's clock has been checked and is accurate."},
+           "text2_en": "A photo from the theater's camera, taken at 20:40 last night when the rehearsal ended: Ben is on stage next to Iris: the woman in the red scarf is her (she wore that scarf all evening). Written on the back: \"Rehearsal 20:20 to 20:40. Everyone on stage the whole time; nobody left.\" The camera's clock has been checked and is accurate.",
+           "say2_en": "A photo from the theater's camera, taken at twenty to nine last night, just as the rehearsal ended. Ben is on stage next to Iris: she's the woman in the red scarf, she wore it all evening. On the back it says: rehearsal from twenty past eight to twenty to nine, everyone on stage the whole time, nobody left. And the camera's clock is right."},
     "E6": {"location": "bell_tower",
            "title_zh": "钟楼值班记录", "title_en": "The Bell Tower Log",
            "text_zh": "值班员的记录，时间 20:30：一个人推着蓝色推车经过桥，风掀起车上的布，露出广场月亮灯独特的弯月形灯架。看不清推车人的脸。20:30 是推车经过桥的时间，不是开始搬灯的时间。这本记录的时间已经核实可靠。",
-           "text_en": "The watchman's log, 20:30: someone pushed a blue cart across the bridge. The wind lifted the cloth on the cart and showed the square lantern's unmistakable crescent-shaped frame. The pusher's face could not be seen. 20:30 is when the cart crossed the bridge, not when the lantern was taken down. The log's clock has been checked and is accurate."},
+           "text_en": "The watchman's log, 20:30: someone pushed a blue cart across the bridge. The wind lifted the cloth on the cart and showed the square lantern's unmistakable crescent-shaped frame. The pusher's face could not be seen. 20:30 is when the cart crossed the bridge, not when the lantern was taken down. The log's clock has been checked and is accurate.",
+           "say_en": "The watchman's log. At half past eight, someone pushed a blue cart over the bridge. The wind lifted the cloth, and underneath was the lantern's crescent-shaped frame, no mistaking it. The pusher's face couldn't be seen. So that's when the cart crossed the bridge, not when the lantern came down. And the tower clock is right."},
 }
 # IDs are kept from version 2 (E2 and E7 were removed with the Bridge and the Small Dock) so the resident and
 # confession rules that check E1/E5/E6 stay the same. The screen shows clue titles, not these IDs.
@@ -353,11 +364,11 @@ TIMELINE = {
 }
 
 REVEAL_REASONING = {
-    "en": ["The Bell Tower log proves someone wheeled the lantern over the bridge at 20:30 (the moment it crossed, not when it was taken down), but no one could see who.",
-           "The Rehearsal photo was taken at 20:40, at the end of a rehearsal that ran from 20:20 to 20:40 with nobody leaving the stage. It shows Ben and the woman in the red scarf, who Ben and Iris both say is Iris. So neither of them could have taken the lantern down or pushed the cart.",
-           "Someone opened the repair shop with a key and had a light on there at 20:40. Only Iris and Nora have keys, and at 20:40 Iris was on stage.",
-           "Only three residents were involved, and one person moved the lantern alone. With Ben and Iris ruled out, only Nora is left. Her claim that she was home all evening cannot be true.",
-           "Why she did it: the frayed rope, the note about the unsafe rope and the repair tools beside the carefully laid-down lantern all point to a safety repair, not a theft."],
+    "en": ["The Bell Tower log shows the cart carrying the lantern over the bridge at half past eight. That's when it crossed, not when the lantern came down, and nobody could see who was pushing.",
+           "The rehearsal photo was taken at twenty to nine, when the rehearsal ended. It ran from twenty past eight, and nobody left the stage. The woman in the red scarf next to Ben is Iris. So neither of them could have taken the lantern down or pushed the cart.",
+           "Someone opened the repair shop with a key and had a light on there at twenty to nine. Only Iris and Nora have keys, and at that moment Iris was on stage.",
+           "One person moved the lantern, and it wasn't Ben or Iris. That leaves Nora, so her story about being home all evening can't be true.",
+           "And why she did it: the frayed rope, the note saying the rope wasn't safe, and the repair tools next to the carefully laid-down lantern all point to a repair, not a theft."],
     "zh": ["钟楼记录证明 20:30 有人推着月亮灯经过桥（这是过桥的时间，不是开始搬灯的时间），但看不清是谁。",
            "彩排照片拍于 20:40，彩排从 20:20 到 20:40，全体在台上、中途没人离开。照片里是 Ben 和系红围巾的女士，Ben 和 Iris 都说那就是 Iris。所以他们俩都不可能取下月亮灯或推车。",
            "20:40 有人用钥匙打开修理铺并点着灯。只有 Iris 和 Nora 有钥匙，而 20:40 Iris 正在台上。",
@@ -456,8 +467,10 @@ NPC_LINES = {
         "press_hint": "Her story can't be checked yet. We'd need something that shows where people really were last night before we push her again.",
         "press_hint_e5": "We know Ben and Iris were on stage from 20:20 to 20:40, but not yet when the lantern crossed the bridge. Without that, pushing her won't get us anywhere.",
         "press_hint_e5_who": "We still don't know who the woman in the red scarf is. Until we do, that photo doesn't tell us much about Nora.",
-        "press_hint_both": "She'll stick to her story at the door. If you're sure, the place to say it is an accusation, with the evidence behind it.",
+        "press_hint_both": "She's sticking to her story. If you think it was her, tell her what the evidence shows.",
         "press_hint_e6": "We know when the lantern crossed the bridge, but not yet where everyone was at that moment. Let's find that before we push her again.",
+        # Added to Ben's answer when it unlocks his cart account but didn't mention the cart
+        "ben_cart_too": "Oh, and before that, around ten past eight, someone knocked at my back door to borrow my cart. I passed the key out, but I never saw who it was.",
         "ben_fallback": {
             "cart": "Yes, my cart's gone. Around ten past eight last night someone knocked at the back door and asked to borrow it for festival things. I passed the key through the door. I never saw their face, and honestly I couldn't tell you who it was.",
             "last_night": "Around ten past eight someone borrowed my cart through the back door; I didn't see who. Then I went to the theater: we rehearsed from twenty past eight to twenty to nine, and nobody left the stage.",
@@ -490,19 +503,19 @@ NARRATION = {
     "en": {
         "opening": "Welcome to the Moon Festival. Last night, at half past eight, people in the town square noticed the golden moon lantern was gone. At nine, someone called us.",
         # 2026-11-25: said as its own line; the picture turns from the night square to the morning square here
-        "opening_morning": "It was too dark to search, so we've come to investigate this morning, and the festival starts tonight. You'll lead three investigation partners, and the Town Square is your base. Up to two partners can be out investigating at once, and you go along with one of them at a time. Time is short: the festival begins tonight. In the end, tell me who moved the lantern.",
+        "opening_morning": "It was too dark to search last night, so we've come back this morning. The festival starts tonight, so time is short. You'll lead three partners, and the Town Square is our base. Up to two of them can be out at once, and you go along with one at a time. By tonight, tell me who moved the lantern.",
         "ask_name": "And you, our lead investigator: what should the team call you? Tap the microphone and say it, or type it on the screen. That's how you talk to the team all game.",
         "welcome_named": "Welcome to the team, {name}.",
         "welcome_anon": "Welcome to the team, investigator.",
         # Placement practice, said by the Detective (fixed lines; author, 2026-11-24)
         "practice_ask": "OK, {name}. Before we start investigating, let's try it once: pick me up and set me down at the {place}.",
         "practice_ask_anon": "OK. Before we start investigating, let's try it once: pick me up and set me down at the {place}.",
-        "practice_done": "Yes, just like that! Now you know how we investigate. Now take me back to the Town Square.",
+        "practice_done": "Yes, just like that! That's how we get around. Now take me back to the Town Square.",
         "practice_back": "Good, we're all together again. Now let's get started.",
         "practice_wrong_bot": "That's {bot}, not me. I'm the Detective: pick me up and set me down at the {place}.",
         "practice_wrong_place": "That's the {loc}. Set me down at the {place}, please.",
         "practice_wrong_back": "Now set me back on the Town Square, please.",
-        "e0_intro": "Here is what we already know from the square: {title}. {text}",
+        "e0_intro": "Here's what we already know, from the square itself. {text}",
         # The same, one resident per line, so each resident's light on the table glows as they are named (2026-12-01)
         "people_parts": ["Three residents are part of this case.",
                          "Nora the gardener, who lives by the Garden.",
@@ -537,7 +550,7 @@ NARRATION = {
         "one_trip_left": "One trip left. Who goes with you, and where?",
         "go_back_first": "{bot} is out at the {loc}. Bring them back to the Town Square first so the team can talk it over.",
         "one_out": "{other} is still out at the {loc}. Bring them back to the Town Square first: only one partner goes with you at a time.",
-        "arrive_new": "{bot} arrived at the {loc}. New clue: {title}.",
+        "arrive_new": "You and {bot} reach the {loc}. A new clue: {title}.",
         "arrive_repeat": "{bot} returned to the {loc}. This place was already searched; there is no new clue. Recap: {title}.",
         "six_moves": "Two trips left. You can keep searching, or start putting the evidence together for your conclusion.",
         "out_of_moves": "That was our last trip. You can still look over the clues and ask your partners, then tell me who moved the lantern.",
@@ -554,8 +567,8 @@ NARRATION = {
         "already_here": "{bot} is already at the {loc}. Press Replay to hear this place's clue again.",
         "repeat_confirm": "This place was already searched. Going back only repeats its clue and still uses one trip. Go anyway? (To knock on a resident's door there, going back is worth it.)",
         "repeat_cancelled": "Cancelled. {bot} stays at the {loc}, so please put them back there.",
-        "e1_unlocked": "New detail for the case file: The Borrowed Cart (Ben's account).",
-        "e5_unlocked": "New detail for the case file: The Rehearsal Photo (Ben and Iris).",
+        "e1_unlocked": "Ben's story about the cart goes into the case file.",
+        "e5_unlocked": "Now we know who's in the rehearsal photo: Ben and Iris. That goes into the case file.",
         # The ending (author, 2026-11-24)
         "all_found": "That's every clue we can find. Let's head back to the Town Square, talk it over, and then you decide.",
         "final_urge": "That's everything we can find. We've been through it all together. Now it's your call: make your final accusation.",
@@ -638,6 +651,9 @@ def cards_with_pictures(eid, stage=1):
 def evidence_public(eid, lang="en", stage=1):
     e = EVIDENCE[eid]
     two = stage >= 2 and f"text2_{lang}" in e
+    text = e[f"text2_{lang}"] if two else e[f"text_{lang}"]
+    # "say": the same clue in spoken words (read aloud and given to the partners); "text" stays on the clue card
+    say = e.get(f"say2_{lang}" if two else f"say_{lang}") or text
     return {"id": eid, "location": e["location"], "location_name": loc_name(e["location"], lang),
             "title": e[f"title2_{lang}"] if two else e[f"title_{lang}"],
-            "text": e[f"text2_{lang}"] if two else e[f"text_{lang}"], "stage": 2 if two else 1}
+            "text": text, "say": say, "stage": 2 if two else 1}
