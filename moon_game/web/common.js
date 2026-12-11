@@ -714,6 +714,10 @@ function loopSound(name, loop = true) {
 const MUSIC_FILES = ["1_background_piano", "2_among_peaks_and_breath", "3_coins_in_the_fountain",
                      "4_detective_documentary", "5_dreamers", "6_piano_arpeggios"];
 const MUSIC_RATE = 44100;
+// Per-song correction so the six sound about as loud as each other (measured 2026-12-12, gated average loudness:
+// -19.3, -36.4, -15.1, -13.2, -17.0, -18.9 dB). All are brought to about -19 dB, the two piano pieces; song 2 is
+// raised only +14 dB (its peaks reach -0.3 dB, more would clip) and stays a little quieter, at about -22 dB.
+const MUSIC_GAIN_DB = [0, 14, -4, -6, -2, -0.5];
 const Music = {
   playing: false,
   level: 0.5,              // the slider's value (1 = as recorded); AMB_MASTER applies, like the background sounds
@@ -755,8 +759,11 @@ const Music = {
     const ctx = Speech.ctx;
     const src = ctx.createBufferSource();
     src.buffer = buf;
-    src.connect(this.gain);
+    const trim = ctx.createGain();                       // this song's loudness correction
+    trim.gain.value = Math.pow(10, (MUSIC_GAIN_DB[i] || 0) / 20);
+    src.connect(trim); trim.connect(this.gain);
     src.onended = () => {
+      try { trim.disconnect(); } catch (e) {}
       if (seq !== this._seq || this.src !== src) return;
       this.idx = (i + 1) % MUSIC_FILES.length;        // the next song, and round again after the sixth
       this._play(this.idx, seq);
