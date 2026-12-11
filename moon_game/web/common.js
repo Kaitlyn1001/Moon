@@ -468,6 +468,7 @@ const Recorder = {
   stop() {
     if (!this.active) return;
     this.active = false;
+    clearInterval(this.watch);
     if (this.engine === "browser" && typeof SessionRec !== "undefined") SessionRec.talk(null);
     if (this.engine === "browser") {
       const rec = this.rec;
@@ -520,6 +521,9 @@ const Recorder = {
     const micId = rec ? rec.voiceMicId() : "";
     const opts = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
     AudioRoute.record();
+    // Wake the audio engine while the tap is still being handled (iOS allows resume() only then)
+    Speech.audioOut();
+    if (Speech.ctx.state !== "running" && !Speech._ctxPaused) Speech.ctx.resume().catch(() => {});
     try {
       try { stream = await navigator.mediaDevices.getUserMedia({ audio: micId ? { ...opts, deviceId: { exact: micId } } : opts }); }
       catch (e) { if (!micId) throw e; stream = await navigator.mediaDevices.getUserMedia({ audio: opts }); }   // unplugged: default
@@ -532,18 +536,44 @@ const Recorder = {
     // Raw samples straight from the microphone (no codec), so the server gets a plain WAV file. Through the game's
     // own audio engine, which a tap has already woken: a new engine made here (after the tap was handled) stays
     // switched off on the iPad, and nothing was heard (2026-12-08). Its output is silent (nothing is written).
-    Speech.audioOut();
+    // 2026-12-12: on the iPad switching to "play and record" interrupted this engine after the first block, so each
+    // request carried 0.09 s of sound ("couldn't make out any words"). Now: wait for it to run again, keep a
+    // MediaRecorder copy of the same microphone as a backup (it doesn't need the engine), and a watchdog timer.
     const ctx = Speech.ctx;
-    if (ctx.state !== "running" && !Speech._ctxPaused) ctx.resume().catch(() => {});
+    if (ctx.state !== "running" && !Speech._ctxPaused) {
+      await Promise.race([ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, 800))]);
+    }
     const src = ctx.createMediaStreamSource(stream);
     const proc = ctx.createScriptProcessor(4096, 1, 1);
     this.pcm = [];
     this.peak = 0;
+    this.blocks = 0;
+    this.backup = null;
+    try {
+      if (window.MediaRecorder) {
+        const mr = new MediaRecorder(stream);
+        const parts = [];
+        mr.ondataavailable = (ev) => { if (ev.data && ev.data.size) parts.push(ev.data); };
+        mr.start(500);
+        this.backup = { mr, parts, type: mr.mimeType || "audio/mp4" };
+      }
+    } catch (e) { this.backup = null; }
     let shown = 0;
     const t0 = performance.now();
-    let noise = null, spoke = false, lastLoud = 0;
+    this.t0 = t0;
+    let noise = null, spoke = false, lastLoud = 0, lastBlock = t0;
+    // Watchdog: if the engine stalls, still stop by itself (no speech detection then: 8 s, or the player's tap)
+    this.watch = setInterval(() => {
+      if (!this.active) return;
+      const now = performance.now();
+      if (now - lastBlock < 1000) return;
+      this.onInterim("Listening… (tap the mic when you're done)");
+      if (this.autoStop && now - t0 > (spoke ? 30000 : 8000)) this.stop();
+    }, 250);
     proc.onaudioprocess = (e) => {
       if (!this.active) return;
+      lastBlock = performance.now();
+      this.blocks++;
       const d = e.inputBuffer.getChannelData(0);
       this.pcm.push(new Float32Array(d));
       let s = 0; for (let i = 0; i < d.length; i++) s += d[i] * d[i];
@@ -578,18 +608,49 @@ const Recorder = {
   async _finishServer() {
     const m = this.media;
     this.media = null;
+    clearInterval(this.watch);
     if (typeof SessionRec !== "undefined") SessionRec.talk(null);
     try { m.proc.disconnect(); m.src.disconnect(); } catch (e) {}
     m.proc.onaudioprocess = null;
+    const secs = (performance.now() - this.t0) / 1000;
+    const bk = this.backup;
+    this.backup = null;
+    const backupBlob = bk ? await new Promise((res) => {
+      if (bk.mr.state === "inactive") return res(new Blob(bk.parts, { type: bk.type }));
+      bk.mr.onstop = () => res(new Blob(bk.parts, { type: bk.type }));
+      try { bk.mr.stop(); } catch (e) { res(new Blob(bk.parts, { type: bk.type })); }
+      setTimeout(() => res(new Blob(bk.parts, { type: bk.type })), 1500);
+    }) : null;
     m.stream.getTracks().forEach((t) => t.stop());          // the game's audio engine stays on
     AudioRoute.play();                                     // sound back to the connected speaker (iPad)
     if (this.cancelled) { this.onState(false, "", null); return; }
+    // The engine got less than 60% of the time the mic was open: use the MediaRecorder copy instead
+    let pcm = this.pcm, rate = m.rate, used = "engine";
+    const got = pcm.reduce((n, c) => n + c.length, 0) / rate;
+    if (got < secs * 0.6 && backupBlob && backupBlob.size > 1000) {
+      try {
+        const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+        const bytes = await backupBlob.arrayBuffer();
+        const buf = await new Promise((res, rej) => {         // callback form too: older Safari
+          const p = new OAC(1, 1, 16000).decodeAudioData(bytes, res, rej);
+          if (p && p.then) p.then(res, rej);
+        });
+        pcm = [buf.getChannelData(0)]; rate = buf.sampleRate; used = "backup";
+        let pk = 0; const d = pcm[0];
+        for (let i = 0; i < d.length; i += 1024) { let s = 0, n = 0; for (let j = i; j < Math.min(d.length, i + 1024); j++, n++) s += d[j] * d[j]; pk = Math.max(pk, Math.sqrt(s / n)); }
+        this.peak = pk;
+      } catch (e) { used = "backup_failed:" + (e && e.name); }
+    }
+    try {
+      api("/api/client_log", { event: "voice", info: { secs: +secs.toFixed(1), engine_s: +got.toFixed(2), blocks: this.blocks,
+        ctx: m.ctx.state, used, backup_bytes: backupBlob ? backupBlob.size : 0, peak: +this.peak.toFixed(4) } }).catch(() => {});
+    } catch (e) {}
     if (this.peak < 0.004) {
       this.onState(false, "", "The microphone only picked up silence. In Windows Settings → System → Sound → Input, check the microphone and its volume, then try again.");
       return;
     }
     this.onInterim("Turning your words into text…");
-    const wav = encodeWav(this.pcm, m.rate, 16000);
+    const wav = encodeWav(pcm, rate, 16000);
     let text = "", reason = null;
     try {
       const r = await fetch("/api/stt", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: wav });
