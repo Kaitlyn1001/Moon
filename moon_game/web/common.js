@@ -706,6 +706,78 @@ function loopSound(name, loop = true) {
   return node;
 }
 
+// Background music (author, 2026-12-12): six songs in web/music/, played one after another and round again, from the
+// opening to the end of the reveal. One level (Bot console → Background sounds → Music), the same while someone
+// speaks. Goes through Speech.out, so it is in the recording's -game file; the game's Pause stops it with the rest
+// (Pause suspends the audio engine). Each song is decoded at 32 kHz stereo when it is needed (the next one a little
+// ahead), and only the playing and the next song are kept: full songs at 44.1 kHz would be ~60 MB each on the iPad.
+const MUSIC_FILES = ["1_background_piano", "2_among_peaks_and_breath", "3_coins_in_the_fountain",
+                     "4_detective_documentary", "5_dreamers", "6_piano_arpeggios"];
+const MUSIC_RATE = 32000;
+const Music = {
+  playing: false,
+  level: 0.5,              // the slider's value (1 = as recorded); AMB_MASTER applies, like the background sounds
+  idx: 0,
+  gain: null, src: null, _bufs: {}, _seq: 0,
+  _decode(i) {
+    if (!this._bufs[i]) {
+      this._bufs[i] = fetch(`/web/music/${MUSIC_FILES[i]}.mp3`).then((r) => r.arrayBuffer())
+        .then((bytes) => new Promise((ok, bad) => new OfflineAudioContext(2, 1, MUSIC_RATE).decodeAudioData(bytes, ok, bad)))
+        .catch((e) => { delete this._bufs[i]; throw e; });
+    }
+    return this._bufs[i];
+  },
+  _keep(i) {               // forget every song except this one and the next
+    const next = (i + 1) % MUSIC_FILES.length;
+    for (const k of Object.keys(this._bufs)) if (+k !== i && +k !== next) delete this._bufs[k];
+  },
+  set(v) {
+    v = Math.max(0, Number(v) || 0);
+    if (v === this.level) return;          // (called on every screen update; only a change moves the gain)
+    this.level = v;
+    if (this.gain) this.gain.gain.setTargetAtTime(this.playing ? this.level * AMB_MASTER : 0, Speech.ctx.currentTime, 0.1);
+  },
+  async start() {
+    if (this.playing) return;
+    this.playing = true;
+    const ctx = Speech.ctx || (Speech.audioOut(), Speech.ctx);
+    if (!this.gain) { this.gain = ctx.createGain(); this.gain.connect(Speech.audioOut()); }
+    this.gain.gain.cancelScheduledValues(ctx.currentTime);
+    this.gain.gain.setValueAtTime(0, ctx.currentTime);
+    this.gain.gain.linearRampToValueAtTime(this.level * AMB_MASTER, ctx.currentTime + 2);   // fades in
+    this._play(this.idx, ++this._seq);
+  },
+  async _play(i, seq) {
+    let buf;
+    try { buf = await this._decode(i); } catch (e) { buf = null; }
+    if (seq !== this._seq || !this.playing) return;
+    if (!buf) { setTimeout(() => { if (seq === this._seq) this._play((i + 1) % MUSIC_FILES.length, seq); }, 1000); return; }
+    const ctx = Speech.ctx;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(this.gain);
+    src.onended = () => {
+      if (seq !== this._seq || this.src !== src) return;
+      this.idx = (i + 1) % MUSIC_FILES.length;        // the next song, and round again after the sixth
+      this._play(this.idx, seq);
+    };
+    this.src = src; this.idx = i;
+    src.start();
+    this._keep(i);
+    setTimeout(() => { if (seq === this._seq && this.src === src) this._decode((i + 1) % MUSIC_FILES.length).catch(() => {}); }, 5000);
+  },
+  // Fades out (about 2 s) and stops; the next start() begins again with the first song
+  stop() {
+    if (!this.playing) return;
+    this.playing = false;
+    const seq = ++this._seq, src = this.src, ctx = Speech.ctx;
+    this.gain.gain.cancelScheduledValues(ctx.currentTime);
+    this.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.5);
+    setTimeout(() => { if (src) { try { src.onended = null; src.stop(); } catch (e) {} } if (this.src === src) this.src = null; }, 2500);
+    this.idx = 0;
+  },
+};
+
 function connectEvents(handler) {
   let es;
   const open = () => {

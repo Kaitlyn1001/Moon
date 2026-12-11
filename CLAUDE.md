@@ -480,6 +480,15 @@ Nov 9–15 2026) so work can continue on any machine.
   the frame's `stopAmbPreview`): the console is an iframe that stays loaded, and a forgotten preview had played on
   through Pause and Restart (2026-12-08).
 
+## Background music (author, 2026-12-12)
+- Six songs in `web/music/` (the author's files, renamed in play order): 1_background_piano (背景钢琴音), 2_among_peaks_and_breath,
+  3_coins_in_the_fountain, 4_detective_documentary, 5_dreamers, 6_piano_arpeggios → round again. `common.js` `Music`
+  (`MUSIC_FILES`), started / stopped by `game.js` `updateMusic` in the window that plays the sound: from the opening
+  (phase introduction) to the end of the reveal; Restart / game end fade it out; Pause stops it with the audio engine.
+  **One level, not lowered while someone speaks** (author's choice). Bot console → Background sounds → **Music** card
+  (Volume + Listen; `bot_config.json` → `ambience.music.volume`, default 50%, × `AMB_MASTER`). Through `Speech.out`, so
+  it is in the recording's -game file. Decoded at 32 kHz stereo, one song + the next in memory (iPad).
+
 ## Speech review (Claude's full playthrough, approved by the author 2026-12-09)
 - **Clues have a spoken version**: `say_en` / `say2_en` in `content.EVIDENCE` (everyday words, "half past eight",
   no "the clock has been checked and is accurate" report style). `evidence_public` returns `text` (the clue card,

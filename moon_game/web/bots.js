@@ -301,6 +301,7 @@ const AMB_CARDS = [
   ["warehouse", "Repair Shop", "at the Repair Shop"],
   ["garden", "Garden", "at the Garden and Nora's door"],
   ["theater", "Theater", "at the Theater and Iris's door"],
+  ["music", "Music", "the six songs, one after another, from the opening to the end"],
 ];
 function ambCardsHtml() {
   const grid = $("#ambGrid");
@@ -309,12 +310,29 @@ function ambCardsHtml() {
   grid.innerHTML = AMB_CARDS.map(([name, title, where]) => `
     <div class="ambcard" data-amb="${name}">
       <div class="npchead"><b>${title}</b><span class="small">${where}</span></div>
-      ${sl("Volume", "volume")}${sl("While someone speaks", "under_speech")}
+      ${sl("Volume", "volume")}${name === "music" ? "" : sl("While someone speaks", "under_speech")}
       ${name === "bell" ? `<div class="slider"><span>Rings every</span><input type="range" min="30" max="600" step="5" data-ambk="every" data-unit="s"><span data-ambv="every"></span></div>` : ""}
-      <div class="btnrow">${name === "bell"
+      <div class="btnrow">${name === "music" ? `<button data-ambplay="volume">▶ Listen</button>` : name === "bell"
         ? `<button data-ambplay="volume">▶ Ring once</button><button data-ambplay="under_speech">▶ Ring (while speaking)</button>`
         : `<button data-ambplay="volume">▶ Listen</button><button data-ambplay="under_speech">▶ Listen (while speaking)</button>`}</div>
     </div>`).join("");
+}
+
+// "▶ Listen" for the music: the first song from its start, through its own gain (same shape as loopSound's node)
+function musicPreview() {
+  const ctx = Speech.ctx || (Speech.audioOut(), Speech.ctx);
+  const gain = ctx.createGain(); gain.gain.value = 0; gain.connect(Speech.audioOut());
+  let src = null, stopped = false;
+  const node = { level: 0, audio: { paused: false, ended: false, onended: null } };
+  node.set = (v) => { node.level = v; gain.gain.value = v * AMB_MASTER; };
+  node.play = async () => {
+    if (ctx.state === "suspended") ctx.resume().catch(() => {});
+    const buf = await Music._decode(0).catch(() => null);
+    if (!buf || stopped) return;
+    src = ctx.createBufferSource(); src.buffer = buf; src.connect(gain); src.start();
+  };
+  node.stop = () => { stopped = true; if (src) { try { src.stop(); } catch (e) {} } try { gain.disconnect(); } catch (e) {} };
+  return node;
 }
 
 // A preview stops when this page is hidden (another browser tab, or the Game tab: game.js calls stopAmbPreview)
@@ -343,7 +361,7 @@ function renderAmbience() {
       const same = ambPreview && ambPreview.name === name && ambPreview.key === k;
       stopAmbPreview();
       if (same) return;                          // a second click stops it
-      const node = loopSound(name, name !== "bell");     // the bell rings once
+      const node = name === "music" ? musicPreview() : loopSound(name, name !== "bell");     // the bell rings once
       if (name === "bell") node.audio.onended = () => { if (ambPreview && ambPreview.node === node) stopAmbPreview(); };
       node.set(card.querySelector(`[data-ambk="${k}"]`).value / 100);
       node.play();

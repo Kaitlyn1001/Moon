@@ -78,7 +78,8 @@ PLACE_LED_PINS = [4, 5, 7, 8, 12, 13, 14, 15, 19, 20, 21, 22, 25, 26]     # the 
 # Background sounds, one per place (2026-12-08, the author's recordings; files in web/sfx, see common.js AMB_FILE).
 # The Bell Tower plays the garden loop with its own levels, plus "bell" (one ring every `every` seconds).
 # river.mp3 played at the Bridge / Small Dock, which left the map in version 3.0.
-AMBIENT_TRACKS = ("square", "bakery", "bell_tower", "warehouse", "garden", "theater", "bell")
+# "music": the background music (web/music, common.js Music), one volume, the same while someone speaks (2026-12-12)
+AMBIENT_TRACKS = ("square", "bakery", "bell_tower", "warehouse", "garden", "theater", "bell", "music")
 BELL_EVERY = (30, 600, 60)     # seconds between rings: min, max, default
 
 
@@ -91,6 +92,7 @@ def default_bot_config():
     # Background sounds (web/sfx/): 1.0 = the file as recorded, up to 3.0 (amplified); set in the Bot console
     cfg["ambience"] = {t: {"volume": 1.0, "under_speech": 0.4} for t in AMBIENT_TRACKS}
     cfg["ambience"]["bell"].update(under_speech=0.6, every=BELL_EVERY[2])
+    cfg["ambience"]["music"] = {"volume": 0.5}
     # Shaking the partner who is speaking pauses the discussion (game/hardware.py ShakeDetector)
     cfg["shake"] = dict(SHAKE_DEFAULTS)
     # place -> GPIO on the npc-lights board; default = the author's wiring (LED 1-5, 2026-11-25)

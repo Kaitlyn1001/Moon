@@ -170,7 +170,17 @@ function ambiencePlace() {
   return AMB_FILE[loc] && loc !== "bell" ? loc : "square";
 }
 
+// The background music: from the opening to the end of the reveal, in the window that plays the sound
+const MUSIC_PHASES = ["introduction", "investigation", "final_discussion", "answer_confirmation", "nora_decision", "reveal"];
+function updateMusic() {
+  const on = !!(S && isController && MUSIC_PHASES.includes(S.phase));
+  Music.set(amb.cfg.music ? amb.cfg.music.volume : 0.5);
+  if (on && !Music.playing) Music.start();
+  else if (!on && Music.playing) Music.stop();
+}
+
 function updateAmbience() {
+  updateMusic();
   const want = ambiencePlace();
   if (want !== amb.name) {
     if (amb.cur) amb.fading.push(amb.cur);
