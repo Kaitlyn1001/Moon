@@ -709,11 +709,11 @@ function loopSound(name, loop = true) {
 // Background music (author, 2026-12-12): six songs in web/music/, played one after another and round again, from the
 // opening to the end of the reveal. One level (Bot console → Background sounds → Music), the same while someone
 // speaks. Goes through Speech.out, so it is in the recording's -game file; the game's Pause stops it with the rest
-// (Pause suspends the audio engine). Each song is decoded at 32 kHz stereo when it is needed (the next one a little
-// ahead), and only the playing and the next song are kept: full songs at 44.1 kHz would be ~60 MB each on the iPad.
+// (Pause suspends the audio engine). Each song is decoded at 44.1 kHz stereo (author, 2026-12-12: full quality) when
+// it is needed (the next one a little ahead), and only the playing and the next song are kept (~60 MB each).
 const MUSIC_FILES = ["1_background_piano", "2_among_peaks_and_breath", "3_coins_in_the_fountain",
                      "4_detective_documentary", "5_dreamers", "6_piano_arpeggios"];
-const MUSIC_RATE = 32000;
+const MUSIC_RATE = 44100;
 const Music = {
   playing: false,
   level: 0.5,              // the slider's value (1 = as recorded); AMB_MASTER applies, like the background sounds

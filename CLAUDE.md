@@ -487,7 +487,8 @@ Nov 9–15 2026) so work can continue on any machine.
   (phase introduction) to the end of the reveal; Restart / game end fade it out; Pause stops it with the audio engine.
   **One level, not lowered while someone speaks** (author's choice). Bot console → Background sounds → **Music** card
   (Volume + Listen; `bot_config.json` → `ambience.music.volume`, default 50%, × `AMB_MASTER`). Through `Speech.out`, so
-  it is in the recording's -game file. Decoded at 32 kHz stereo, one song + the next in memory (iPad).
+  it is in the recording's -game file. Decoded at 44.1 kHz stereo (author asked for full quality), one song + the
+  next in memory (~60 MB each).
 
 ## Speech review (Claude's full playthrough, approved by the author 2026-12-09)
 - **Clues have a spoken version**: `say_en` / `say2_en` in `content.EVIDENCE` (everyday words, "half past eight",
