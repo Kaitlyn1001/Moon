@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Microphone test</title>
+<style>
+  body { font: 16px/1.45 -apple-system, "Segoe UI", sans-serif; background: #2b2622; color: #f3ead9; margin: 0; padding: 20px; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  .small { color: #bfb3a0; font-size: 14px; }
+  button { font: inherit; padding: 10px 18px; border-radius: 10px; border: 0; background: #3d6b4f; color: #fff; cursor: pointer; }
+  button.stop { background: #8a3b2e; }
+  .mic { background: #3a332d; border-radius: 12px; padding: 12px 14px; margin: 12px 0; }
+  .row { display: grid; grid-template-columns: 150px 1fr 120px; gap: 10px; align-items: center; margin-top: 8px; }
+  .bar { height: 16px; background: #1e1a17; border-radius: 8px; overflow: hidden; }
+  .fill { height: 100%; width: 0; background: #7fc47f; transition: width .08s; }
+  .val { font-variant-numeric: tabular-nums; text-align: right; }
+  .bad { color: #ff9a8a; } .ok { color: #9ee09e; } .warn { color: #f2c14e; }
+  #summary { margin-top: 18px; padding: 12px 14px; background: #1e1a17; border-radius: 12px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1>Microphone test</h1>
+<div class="small">Lists every microphone this device can use and shows how loud each one is right now, opened the two ways the
+game opens it: <b>raw</b> (the recording's voice file) and <b>voice input</b> (talking to the game: echo cancelling, noise
+suppression, auto gain). Press Start, then talk into the DJI microphone for a few seconds. Nothing is recorded or sent anywhere.</div>
+<p><button id="go">▶ Start the test</button> <span id="state" class="small"></span></p>
+<div id="mics"></div>
+<div id="summary" class="small">Results appear here after about 8 seconds.</div>
+<script>
+const $ = (s) => document.querySelector(s);
+const MODES = { raw: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+                voice: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } };
+let running = [], ctx = null, timer = null;
+
+function stopAll() {
+  running.forEach((r) => { try { r.stream.getTracks().forEach((t) => t.stop()); } catch (e) {} });
+  running = []; clearInterval(timer);
+  if (ctx) { ctx.close().catch(() => {}); ctx = null; }
+  $("#go").textContent = "▶ Start the test"; $("#go").classList.remove("stop");
+}
+
+async function start() {
+  if (running.length) { stopAll(); return; }
+  $("#mics").innerHTML = ""; $("#summary").textContent = "Listening…";
+  if (!window.isSecureContext) { $("#summary").innerHTML = '<span class="bad">This page is not secure (http on another device), so the browser allows no microphone. Open it on the https address (port 8443).</span>'; return; }
+  try { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach((t) => t.stop()); }
+  catch (e) { $("#summary").innerHTML = `<span class="bad">The browser refused the microphone: ${e.name}. Allow the microphone for this site and try again.</span>`; return; }
+  const devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput" && d.deviceId !== "communications");
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+  await ctx.resume().catch(() => {});
+  $("#go").textContent = "■ Stop"; $("#go").classList.add("stop");
+  $("#state").textContent = `${devs.length} microphone(s) found`;
+  for (const d of devs) {
+    const box = document.createElement("div"); box.className = "mic";
+    box.innerHTML = `<b>${d.label || "Microphone"}</b> <span class="small">${d.deviceId === "default" ? "(the system default)" : ""}</span>`;
+    $("#mics").appendChild(box);
+    for (const [mode, opts] of Object.entries(MODES)) {
+      const row = document.createElement("div"); row.className = "row";
+      row.innerHTML = `<span>${mode === "raw" ? "Raw (recording)" : "Voice input"}</span><div class="bar"><div class="fill"></div></div><span class="val">…</span>`;
+      box.appendChild(row);
+      const r = { label: d.label || "Microphone", mode, row, peakDb: -200, zeros: 0, frames: 0 };
+      try {
+        r.stream = await navigator.mediaDevices.getUserMedia({ audio: { ...opts, deviceId: { exact: d.deviceId } } });
+        const src = ctx.createMediaStreamSource(r.stream);
+        r.an = ctx.createAnalyser(); r.an.fftSize = 2048; src.connect(r.an);
+        r.buf = new Float32Array(2048);
+        const tr = r.stream.getAudioTracks()[0];
+        r.settings = tr.getSettings ? tr.getSettings() : {};
+        r.trackInfo = () => `${tr.readyState}${tr.muted ? ", muted" : ""}`;
+        running.push(r);
+      } catch (e) {
+        row.querySelector(".val").innerHTML = `<span class="bad">${e.name}</span>`;
+      }
+    }
+  }
+  timer = setInterval(() => {
+    for (const r of running) {
+      r.an.getFloatTimeDomainData(r.buf);
+      let s = 0, allZero = true; for (const v of r.buf) { s += v * v; if (v !== 0) allZero = false; }
+      const db = 10 * Math.log10(s / r.buf.length + 1e-12);
+      r.frames++; if (allZero) r.zeros++;
+      r.peakDb = Math.max(r.peakDb, db);
+      r.row.querySelector(".fill").style.width = Math.max(0, Math.min(100, (db + 70) * 100 / 60)) + "%";
+      r.row.querySelector(".val").innerHTML = allZero ? '<span class="bad">silent (0)</span>' : `${db.toFixed(0)} dB`;
+    }
+  }, 100);
+  setTimeout(summary, 8000);
+}
+
+function summary() {
+  if (!running.length) return;
+  const lines = [`Device: ${navigator.userAgent.includes("iPad") || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) ? "iPad" : navigator.platform}`];
+  for (const r of running) {
+    const verdict = r.zeros === r.frames ? "NOTHING (digital silence: the browser gets no sound from it)"
+      : r.peakDb < -60 ? "very quiet (muted, or far from the mic?)" : "OK, sound comes in";
+    lines.push(`${r.label} · ${r.mode === "raw" ? "raw" : "voice input"}: loudest ${r.peakDb.toFixed(0)} dB → ${verdict}  [track ${r.trackInfo()}, ${r.settings.sampleRate || "?"} Hz, ${r.settings.channelCount || "?"} ch]`);
+  }
+  $("#summary").textContent = lines.join("\n");
+}
+
+$("#go").onclick = start;
+</script>
+</body>
+</html>

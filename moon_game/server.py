@@ -779,6 +779,9 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        if path in ("/mictest", "/mictest.html"):
+            # Microphone test (2026-12-12): each microphone's live level, opened raw and with voice processing
+            return self._static("mictest.html")
         if path == "/ipad":
             return self._send(200, ipad_page(), "text/html; charset=utf-8")
         if path.startswith("/web/"):
