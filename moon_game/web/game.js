@@ -246,6 +246,8 @@ function render() {
   renderTripBar();
   $("#pips").innerHTML = Array.from({ length: S.places_total }, (_, i) => `<span class="pip ${i < S.places_searched ? "" : "used"}"></span>`).join("");
   $("#btnPause").textContent = S.paused ? "Resume" : "Pause";
+  // the cheat only once the opening is over, and not after the case is decided
+  $("#btnCheat").disabled = !(S.phase === "investigation" && !S.practice && !S.awaiting_name);
   // The game was paused / resumed in another window (the iPad in speaker mode): the voice here follows
   if (isController && S.paused && !Speech.paused) Speech.pause();
   else if (isController && !S.paused && Speech.paused) Speech.resume();
@@ -1189,6 +1191,16 @@ showTab();
   await claimWindow();
   $("#btnClaim").onclick = () => claimWindow(true);
   $("#btnSpeaker").onclick = toggleSpeaker;
+  $("#btnCheat").onclick = async () => {
+    if (!confirm("Cheat: collect every clue now and go straight to the final accusation?\n\nPut all three partners back on the Town Square.")) return;
+    stopVoices();
+    closeClues();
+    const r = await api("/api/game/cheat_all", {});
+    if (!r.ok) { toast(r.message || r.error); return; }
+    toast("Cheat: every clue is in the case file. Put all three partners back on the Town Square.", 7000);
+    await refresh();
+    playMove({ script: r.script });
+  };
   $("#btnAllLights").onclick = async () => {
     const r = await api("/api/hw/all_lights", { on: !allLightsOn });
     showAllLights(r.on);

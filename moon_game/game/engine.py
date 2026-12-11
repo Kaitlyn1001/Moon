@@ -1227,6 +1227,58 @@ class GameEngine:
         items.append({"speaker": leader, "kind": "llm", "mode": "case_closed"})
         return items
 
+    def cheat_all_clues(self):
+        """Developer cheat (gear menu, author 2026-12-12; a full game is long): every clue found at once, Ben's account
+        and who the woman in the photo is included, Nora home, all partners back at the Town Square, then the square
+        talk that ends every game with all clues in (the leader sums up, then the final accusation is urged)."""
+        with self.lock:
+            st = self.state
+            if st["phase"] != "investigation" or st.get("practice") or st.get("awaiting_name"):
+                return {"ok": False, "error": "not_now", "message": "The cheat works once the opening is over."}
+            if st.get("paused"):
+                return {"ok": False, "error": "paused", "message": "The game is paused. Resume first."}
+            lang = self.lang
+            st["move_seq"] += 1
+            seq = st["move_seq"]
+            finder = C.BOT_IDS[0]
+            for loc in C.LOCATION_IDS:
+                if loc == C.HUB:
+                    continue
+                eid = C.LOCATIONS[loc]["evidence"]
+                if eid not in st["unlocked"]:
+                    st["unlocked"][eid] = {"bot": finder, "move": seq, "location": loc, "at": _now(), "stage": 1,
+                                           "cheat": True}
+            for eid in ("E1", "E5"):
+                if eid == "E1" and self.accuse_state().get("offended") == "ben":
+                    continue                       # Ben won't talk any more: his account stays out (as in a real game)
+                if st["unlocked"][eid].get("stage", 1) < 2:
+                    st["unlocked"][eid]["stage"] = 2
+                    st["unlocked"][eid]["stage2_by"] = finder
+            st["nora"]["home_announced"] = True
+            for b in C.BOT_IDS:
+                st["bots"][b]["location"] = C.HUB
+                st["bots"][b].update(steps=0, tired=False, tire_at=None)
+            for t in st["trips"].values():
+                t["returned"] = True
+            st["active"] = None
+            st["visit"] = None
+            st["huddle_wait"] = None
+            st["pending_confirm"] = None
+            self.learn(C.BOT_IDS, list(st["unlocked"]))
+            st["reporting"] = {"move": seq, "since": _now(), "kind": "huddle"}
+            sid = self._new_script_id()
+            leader = self._leader()
+            items = [{"speaker": "narrator", "kind": "fixed", "text": self.N("cheat_all")},
+                     {"speaker": leader, "kind": "llm", "mode": "final_sum_up"}]
+            if self.all_clues_found():
+                self.accuse_state()["final_ready"] = True
+                items.append({"speaker": leader, "kind": "fixed", "text": self.N("final_urge")})
+            self._log("cheat_all_clues", seq=seq)
+            self._save()
+            self._emit({"type": "state"})
+            return {"ok": True, "status": "returned", "location": C.HUB, "seq": seq,
+                    "script": {"id": sid, "purpose": "huddle", "move": seq, "items": items}}
+
     def report_done(self, move_seq):
         """The page finished (or the player interrupted) the report for a committed move or huddle.
         After the confession finale this also closes the case and returns the reveal script."""

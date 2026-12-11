@@ -498,6 +498,13 @@ Nov 9–15 2026) so work can continue on any machine.
   `huddle_ask` must not sound like a test; `huddle_choose` must name both places; `visit_aside` / `visit_close` don't
   make plain answers sound shady or repeat a point.
 
+## Developer cheat (author, 2026-12-12)
+- Gear menu → **Cheat: all clues → accuse** (only after the opening, disabled during it): `engine.cheat_all_clues`
+  (`/api/game/cheat_all`) unlocks every place's clue, Ben's account and the photo's woman (Ben's stays out if he is
+  offended), Nora home, all partners back at the square, then the usual all-clues square talk: narrator `cheat_all`,
+  the leader's `final_sum_up`, `final_urge` → "Final accusation". The page tells the player to put all three partners
+  back on the Town Square. Tests: `CheatTest`.
+
 ## Running
 - Mac (author's): a LaunchAgent keeps http://localhost:8020 running; restart with `moon_game/start.sh`.
 - Windows: double-click `moon_game/start_windows.bat` (needs Python 3; installs `anthropic` and `pyserial`).

@@ -1368,6 +1368,34 @@ class NoraFollowUpTest(unittest.TestCase):
         self.assertEqual(self.e.state["visit"]["questions_left"], 1)  # it used one of the two questions
         self.assertNotIn("visit_aside", [i.get("mode") for i in items])
 
+class CheatTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.e = make_engine(self.tmp)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def test_cheat_collects_everything_and_urges_the_final_accusation(self):
+        trip(self.e, "esp32-1", "bakery")                          # one partner is still out
+        r = self.e.cheat_all_clues()
+        self.assertTrue(r["ok"])
+        self.assertTrue(self.e.all_clues_found())
+        self.assertEqual(self.e.accuse_mode(), "final")
+        self.assertTrue(self.e.nora_home())
+        self.assertTrue(all(self.e.state["bots"][b]["location"] == C.HUB for b in C.BOT_IDS))
+        items = r["script"]["items"]
+        self.assertEqual(items[1]["mode"], "final_sum_up")
+        self.assertEqual(items[-1]["text"], self.e.N("final_urge"))
+        self.assertEqual(self.e.public_state()["places_searched"], 5)
+        self.e.report_done(r["script"]["move"])                    # the page finished the talk
+        self.assertFalse(self.e.state["reporting"])
+
+    def test_no_cheat_during_the_opening(self):
+        self.e.state["phase"] = "introduction"
+        self.assertFalse(self.e.cheat_all_clues()["ok"])
+
+
 class ParsingTest(unittest.TestCase):
     def test_talking_to_the_partner_at_the_door(self):
         self.assertEqual(D.addressed_partner_at_start("Detective, what do you think?"), "bot_1")

@@ -896,6 +896,9 @@ class Handler(BaseHTTPRequestHandler):
             return r
         if path == "/api/game/start":
             return e.start_introduction()
+        if path == "/api/game/cheat_all":
+            # Developer cheat (gear menu): every clue found, all partners at the square, the final accusation next
+            return e.cheat_all_clues()
         if path == "/api/game/practice_skip":
             return e.skip_practice()
         if path == "/api/game/intro_done":

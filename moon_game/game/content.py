@@ -546,6 +546,7 @@ NARRATION = {
         "kickoff": "Before you set off, the team talks it over.",
         "huddle_wait": "The team wants to hear what you think first. Tell them, or press Skip.",
         "return_square": "{bot} walks back with you to the Town Square, where the others are waiting.",
+        "cheat_all": "Some time later: every place has been searched, every question asked, and the whole team is back together at the Town Square.",
         "trips_left": "{n} trips left. Who goes with you next, and where? Set that partner down at the place you choose.",
         "one_trip_left": "One trip left. Who goes with you, and where?",
         "go_back_first": "{bot} is out at the {loc}. Bring them back to the Town Square first so the team can talk it over.",
