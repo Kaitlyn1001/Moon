@@ -386,6 +386,13 @@ Nov 9–15 2026) so work can continue on any machine.
   `await` stayed suspended on the iPad, so nothing was heard. `stt_request` is logged per voice request.
   Space on the iPad's keyboard never worked; Space was then removed altogether (see "Talk by tapping the big
   microphone"). `/api/client_log` (small page diagnostics into the game log) is still there, unused.
+- **iPad voice input stalled (2026-12-12)**: every iPad request was 2774 bytes (0.09 s, one 4096-sample block) →
+  "I heard you, but couldn't make out any words": the audio engine stopped after the first block (likely the switch
+  to "play and record"). `Recorder._startServer` now resumes the engine during the tap, waits up to 0.8 s for it,
+  records a **MediaRecorder** copy of the same mic in parallel (used when the engine got < 60% of the time, decoded
+  with an OfflineAudioContext), has a watchdog that still stops listening if the engine stalls, and logs each request
+  as `client_voice` (secs, engine_s, blocks, ctx, used engine/backup, peak). Not yet tested on the real iPad.
+  `/mictest` (http or https) shows each microphone's live level, raw and with voice processing.
 - **A speaker connected to the iPad (2026-12-09)**: after the mic is used Safari stays in "play and record" and plays
   through the iPad's own speaker. `common.js` `AudioRoute` sets `navigator.audioSession.type` to "playback" (page load,
   after the mic closes, after the Record window lists mics) and "play-and-record" only while listening (Safari 16.4+;
