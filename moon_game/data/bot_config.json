@@ -11,7 +11,7 @@
    "prompt_source": null,
    "muted": false,
    "pulse_ring": true,
-   "ring_color": "#3b6fd6",
+   "ring_color": "#2a5fcb",
    "voice": {
     "voice_id": "onwK4e9ZLuTAKqWW03F9",
     "stability": 0.5,
@@ -26,7 +26,7 @@
    "prompt_source": null,
    "muted": false,
    "pulse_ring": true,
-   "ring_color": "#d6683b",
+   "ring_color": "#e22400",
    "voice": {
     "voice_id": "TgnhEILA8UwUqIMi20rp",
     "stability": 0.41,
@@ -41,7 +41,7 @@
    "prompt_source": null,
    "muted": false,
    "pulse_ring": true,
-   "ring_color": "#8a3bd6",
+   "ring_color": "#8102f7",
    "voice": {
     "voice_id": "UgBBYS2sOqTuMpoF3BR0",
     "stability": 0.5,
@@ -95,9 +95,37 @@
   }
  },
  "ambience": {
-  "garden": {
-   "volume": 0.7,
+  "square": {
+   "volume": 0.1,
+   "under_speech": 0.05
+  },
+  "bakery": {
+   "volume": 0.1,
+   "under_speech": 0.05
+  },
+  "bell_tower": {
+   "volume": 0.85,
    "under_speech": 0.4
+  },
+  "warehouse": {
+   "volume": 0.1,
+   "under_speech": 0.05
+  },
+  "garden": {
+   "volume": 0.85,
+   "under_speech": 0.4
+  },
+  "theater": {
+   "volume": 0.05,
+   "under_speech": 0.05
+  },
+  "bell": {
+   "volume": 0.7,
+   "under_speech": 0.7,
+   "every": 90
+  },
+  "music": {
+   "volume": 0.2
   }
  },
  "shake": {
